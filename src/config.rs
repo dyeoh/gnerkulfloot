@@ -4,6 +4,7 @@
 //! adapter lands.
 
 use std::{
+    collections::BTreeMap,
     net::SocketAddr,
     path::{Path, PathBuf},
 };
@@ -63,6 +64,9 @@ pub struct ServerConfig {
     pub trusted_proxies: Vec<IpNet>,
     /// Serve the OpenAPI spec at `/openapi.json` and a browsable reference at `/docs`.
     pub api_docs: bool,
+    /// Where browsers reach this API, e.g. `https://api.example.com`. Needed for
+    /// sign-in with Google/Apple/GitHub: providers send people back to it.
+    pub public_url: Option<String>,
 }
 
 impl Default for ServerConfig {
@@ -76,6 +80,7 @@ impl Default for ServerConfig {
             migrate_on_start: true,
             trusted_proxies: Vec::new(),
             api_docs: true,
+            public_url: None,
         }
     }
 }
@@ -119,8 +124,8 @@ impl Default for ShopConfig {
     }
 }
 
-/// Login and session behaviour.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// Login and session behaviour. Not `Debug`: `sign_in_with` holds client secrets.
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct AuthConfig {
     /// How long a login stays valid.
@@ -129,6 +134,12 @@ pub struct AuthConfig {
     /// Consecutive wrong passwords before an account is locked for a while.
     pub max_failed_logins: i32,
     pub lockout_minutes: i64,
+    /// Let shoppers register and log in. Off means guest checkout only; staff
+    /// and admin logins work either way.
+    pub customer_accounts: bool,
+    /// "Sign in with …" options, keyed by an id of your choosing (`google`),
+    /// which appears in URLs. Leave empty to switch the feature off.
+    pub sign_in_with: BTreeMap<String, SignInConfig>,
 }
 
 impl Default for AuthConfig {
@@ -138,8 +149,71 @@ impl Default for AuthConfig {
             min_password_length: 10,
             max_failed_logins: 5,
             lockout_minutes: 15,
+            customer_accounts: false,
+            sign_in_with: BTreeMap::new(),
         }
     }
+}
+
+/// One "Sign in with …" option, picked with `adapter`. Not `Debug`: holds secrets.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(tag = "adapter", rename_all = "snake_case")]
+pub enum SignInConfig {
+    /// Any OpenID Connect provider: Google, Microsoft, Keycloak, Auth0…
+    Oidc(OidcConfig),
+    /// Sign in with Apple. OpenID Connect, but with a client secret signed by
+    /// your own key instead of a fixed one.
+    Apple(AppleConfig),
+    /// GitHub, which speaks plain OAuth 2 rather than OpenID Connect.
+    Github(GithubConfig),
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct OidcConfig {
+    /// Shown on the button, e.g. "Google".
+    pub name: String,
+    /// e.g. `https://accounts.google.com`. Endpoints and keys are discovered from it.
+    pub issuer: String,
+    pub client_id: String,
+    pub client_secret: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct AppleConfig {
+    #[serde(default = "default_apple_name")]
+    pub name: String,
+    /// The Services ID (e.g. `com.example.shop.web`), not the App ID.
+    pub client_id: String,
+    /// Your Apple developer Team ID.
+    pub team_id: String,
+    /// The ID of the "Sign in with Apple" key.
+    pub key_id: String,
+    /// That key's `.p8` file contents (`-----BEGIN PRIVATE KEY-----…`).
+    pub private_key: String,
+    /// Overrides Apple's issuer address; only for tests.
+    #[serde(default)]
+    pub issuer: Option<String>,
+}
+
+fn default_apple_name() -> String {
+    "Apple".into()
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct GithubConfig {
+    #[serde(default = "default_github_name")]
+    pub name: String,
+    pub client_id: String,
+    pub client_secret: String,
+    /// Override GitHub's addresses; only for tests.
+    #[serde(default)]
+    pub web_base: Option<String>,
+    #[serde(default)]
+    pub api_base: Option<String>,
+}
+
+fn default_github_name() -> String {
+    "GitHub".into()
 }
 
 /// First-time setup. Not `Debug`: it may hold the setup token.
@@ -451,6 +525,40 @@ mod tests {
             assert!(matches!(cfg.storage, StorageConfig::Local { ref path, .. } if path == Path::new("/data/media")));
             Ok(())
         });
+    }
+
+    #[test]
+    #[allow(clippy::result_large_err)]
+    fn sign_in_providers_can_come_from_env() {
+        figment::Jail::expect_with(|jail| {
+            jail.set_env("GNK__DATABASE__URL", "postgres://x");
+            jail.set_env("GNK__AUTH__CUSTOMER_ACCOUNTS", "true");
+            for (k, v) in [
+                ("ADAPTER", "oidc"),
+                ("NAME", "Google"),
+                ("ISSUER", "https://accounts.google.com"),
+                ("CLIENT_ID", "id"),
+                ("CLIENT_SECRET", "secret"),
+            ] {
+                jail.set_env(format!("GNK__AUTH__SIGN_IN_WITH__GOOGLE__{k}"), v);
+            }
+            let cfg = Config::load(Path::new("missing.toml")).unwrap();
+            assert!(cfg.auth.customer_accounts);
+            assert!(matches!(
+                cfg.auth.sign_in_with.get("google"),
+                Some(SignInConfig::Oidc(c)) if c.issuer == "https://accounts.google.com"
+            ));
+            assert_eq!(cfg.auth.session_ttl_hours, 720, "other auth defaults survive");
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn example_config_parses() {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("gnerkulfloot.example.toml");
+        let cfg = Config::load(&example).unwrap();
+        assert!(!cfg.auth.customer_accounts);
+        assert!(cfg.auth.sign_in_with.is_empty());
     }
 
     #[test]

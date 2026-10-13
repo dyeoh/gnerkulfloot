@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH a AS (DELETE FROM sign_in_attempts WHERE expires_at < now())\n         DELETE FROM sign_in_codes WHERE expires_at < now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "3a17da1b281a271e3424f210797cc9f6f7638a397560f9b80d989364aca36814"
+}

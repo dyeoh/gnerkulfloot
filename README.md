@@ -29,13 +29,14 @@ company.
 | Server, config, database, migrations, health checks, Docker | ✅ working |
 | Multi-currency money type | ✅ working |
 | Admin first-time setup, logins, staff accounts, rate limiting | ✅ working |
+| Sign in with Google, Apple, GitHub or any OpenID Connect provider; optional customer accounts | ✅ working |
 | Products, variants, per-currency prices, stock, categories, search | ✅ working |
 | Images (S3 / R2 / DO Spaces / local disk), resized to WebP | ✅ working |
 | Checkout, orders, stock holds, tax rules, flat-rate shipping | ✅ working |
 | Online payments via HitPay (DuitNow QR, Touch 'n Go, cards), staff mark-paid | ✅ working |
 | Order emails ("order received", "payment received") over any SMTP server | ✅ working |
 | Marketing campaigns | planned |
-| EasyParcel shipping, Redis (shared rate limits), OIDC login | planned |
+| EasyParcel shipping, Redis (shared rate limits) | planned |
 | systemd unit, Caddy/nginx load balancer configs | planned |
 
 ---
@@ -86,10 +87,12 @@ Every key is listed there with a comment. The ones you're most likely to change:
 | `server.log_format` | `text` | `json` in production, so log tools can parse it. |
 | `server.migrate_on_start` | `true` | Turn off if you'd rather run `gnerkulfloot migrate` yourself during deploys. |
 | `server.trusted_proxies` | `[]` | CIDRs of your load balancer/reverse proxy. **Set this when running behind one**, or every visitor looks like the proxy and shares one rate limit. |
+| `server.public_url` | *(unset)* | Where browsers reach this API, e.g. `https://api.example.com`. Needed for [sign-in with Google/Apple/GitHub](#sign-in-with-google-apple-or-github). |
 | `server.api_docs` | `true` | Serve the OpenAPI spec at `/openapi.json` and an interactive API reference at `/docs`. |
-| `rate_limit.global`, `rate_limit.auth` | 300/min, 10/min | Requests allowed per client IP. `auth` covers login, register and setup. |
+| `rate_limit.global`, `rate_limit.auth` | 300/min, 10/min | Requests allowed per client IP. `auth` covers login, register, setup and starting a sign-in. |
 | `auth.max_failed_logins`, `auth.lockout_minutes` | 5, 15 | Wrong passwords in a row before an account is locked, and for how long. |
 | `auth.session_ttl_hours` | 720 | How long a login lasts (30 days). |
+| `auth.customer_accounts` | `false` | Let shoppers register and log in. Off means guest checkout only; see [Customer accounts](#customer-accounts). |
 | `rate_limit.orders` | 10/min | Orders one IP can place. Each order holds stock, so this stops a script tying it all up. |
 | `checkout.payment_window_minutes` | 1440 | How long an unpaid order holds its stock (24 h). With online payments confirming automatically, 30–60 is plenty; keep it long if staff confirm payments by hand. |
 | `tax.prices_include_tax` | `false` | `true` if your prices already include tax (tax is then shown as "included", not added). |
@@ -107,6 +110,7 @@ Each external service is picked with an `adapter` key in its section.
 | `[payments]` | `hitpay` (see [Payments](#payments)), or `none` (staff mark orders paid) | ✅ |
 | `[shipping]` | `adapters = ["flat_rate"]`: rates you manage yourself (see [Checkout](#checkout-and-orders)) | ✅ |
 | `[shipping]` | `easyparcel` | planned |
+| `[auth.sign_in_with.<id>]` | `oidc` (Google, Microsoft, Keycloak…), `apple`, `github` (see [Sign in with…](#sign-in-with-google-apple-or-github)) | ✅ |
 | `[mail.transactional]` | `smtp` (Google Workspace, SES, Brevo…, see [Email](#email)), `log` (development) | ✅ |
 | `[mail.marketing]` | `smtp` | planned |
 
@@ -185,6 +189,136 @@ docker compose exec app gnerkulfloot admin create --email you@example.com
 For automated deployments you can fix the token in advance with
 `GNK__SETUP__TOKEN` instead of reading it from the log.
 
+## Customer accounts
+
+Out of the box the shop is **guest checkout only**: shoppers buy with just an
+email and address, and only staff and admins have accounts. To let shoppers
+register, log in and see their orders, switch customer accounts on:
+
+```toml
+[auth]
+customer_accounts = true
+```
+
+While they're off, `POST /v1/auth/register` answers `403` with
+`"code": "customer_accounts_disabled"`. Customers who registered while they
+were on can't log in (same answer), and their existing sessions stop working.
+Staff and admin logins are never affected. `GET /v1/auth/options` tells a
+storefront which case it's in:
+
+```json
+{ "customer_accounts": false, "sign_in_with": [{ "id": "google", "name": "Google" }] }
+```
+
+## Sign in with Google, Apple or GitHub
+
+People can log in with an account they already have elsewhere instead of a
+password. It's off until you configure at least one provider. Each provider is
+a section under `auth.sign_in_with`. The name after it (`google` below) is your
+choice, and appears in URLs:
+
+```toml
+[server]
+public_url = "https://api.example.com"         # where browsers reach this API
+cors_origins = ["https://shop.example.com"]    # sign-ins may only return to these sites
+
+[auth.sign_in_with.google]
+adapter = "oidc"                               # any OpenID Connect provider
+name = "Google"                                # for the button
+issuer = "https://accounts.google.com"
+client_id = "1234-abc.apps.googleusercontent.com"
+client_secret = "GOCSPX-…"
+
+[auth.sign_in_with.apple]
+adapter = "apple"
+client_id = "com.example.shop.web"             # the Services ID
+team_id = "ABCDE12345"
+key_id = "XYZ9876543"
+private_key = """
+-----BEGIN PRIVATE KEY-----
+…the contents of the .p8 file…
+-----END PRIVATE KEY-----
+"""
+
+[auth.sign_in_with.github]
+adapter = "github"
+client_id = "Ov23li…"
+client_secret = "…"
+```
+
+Every key can come from the environment too, e.g.
+`GNK__AUTH__SIGN_IN_WITH__GOOGLE__CLIENT_SECRET`. For `private_key` in a
+single-line variable, write the line breaks as `\n`. To switch a provider off,
+remove its section.
+
+Each provider asks for a **callback URL**. It is your `public_url` plus
+`/v1/auth/sign-in/<id>/callback`, e.g.
+`https://api.example.com/v1/auth/sign-in/google/callback`.
+
+### Who gets in
+
+- Someone who has signed in with that provider before gets the same account
+  again, even if their email there has changed.
+- Otherwise, if the provider confirms they own the email address and an
+  account with that email exists, the sign-in is **linked** to that account.
+  That includes staff and admin accounts, so staff can use "Sign in with Google"
+  for the account an admin created for them. Addresses the provider hasn't
+  confirmed are never linked.
+- Otherwise, if [customer accounts](#customer-accounts) are on, a new customer
+  account is created, with no password. If they're off, the sign-in is refused
+  (`no_account`).
+
+### On the storefront
+
+1. Show a button for each entry in `GET /v1/auth/options` → `sign_in_with`.
+2. The button sends the browser (a link, not `fetch`) to
+   `/v1/auth/sign-in/<id>?return_to=<a page on your site>`. The page's origin
+   must be in `server.cors_origins`.
+3. After the provider, the browser comes back to that page with `?code=…`. Trade
+   it within two minutes for a session, just like a password login:
+   ```sh
+   curl -X POST https://api.example.com/v1/auth/sign-in/complete \
+     -H 'content-type: application/json' -d '{"code":"<code>"}'
+   # → {"user": {…}, "token": "gnk_…", "expires_at": "…"}
+   ```
+   If it didn't work, the page gets `?error=` instead: `cancelled`,
+   `email_not_verified`, `no_account`, `customer_accounts_disabled` or `failed`
+   (details are in the server log).
+
+### Setting up each provider
+
+**Google**: in the [Google Cloud console](https://console.cloud.google.com/),
+open *APIs & Services → Credentials → Create credentials → OAuth client ID*.
+Choose *Web application* (set up the consent screen first if asked: app name,
+support email). Add the callback URL under *Authorized redirect URIs*. Copy
+the client ID and secret. The issuer is `https://accounts.google.com`.
+
+**Apple** (needs a paid Apple Developer account). Under *Certificates,
+Identifiers & Profiles*:
+1. *Identifiers*: if you don't have one, add an **App ID** with *Sign in with
+   Apple* ticked.
+2. *Identifiers*: add a **Services ID** (e.g. `com.example.shop.web`). This is
+   your `client_id`. Tick *Sign in with Apple*, press *Configure*, choose the App
+   ID, and enter your domain and the callback URL. Apple only accepts `https`
+   addresses, so this can't point at `localhost`.
+3. *Keys*: add a key with *Sign in with Apple* ticked, and download the `.p8`
+   file (Apple only lets you download it once). Its contents are `private_key`,
+   and the key's ID is `key_id`.
+4. Your `team_id` is shown at the top right of the developer site.
+
+People can choose to hide their email from you. You then get an address at
+`privaterelay.appleid.com` that forwards to them, and order emails still arrive.
+
+**GitHub**: under *Settings → Developer settings → OAuth Apps → New OAuth App*,
+enter your shop's address as the homepage and the callback URL as the
+*Authorization callback URL*. Then *Generate a new client secret*. GitHub
+accounts sign in with their primary email address, and only once they've
+verified it with GitHub.
+
+**Anything else** that speaks OpenID Connect (Microsoft, Keycloak, Auth0,
+Okta…) works with `adapter = "oidc"`: set `issuer` to the address its
+documentation gives (the one with `/.well-known/openid-configuration` under it).
+
 ## Command line
 
 ```
@@ -223,8 +357,10 @@ All commands accept `--config FILE`.
 
   | Endpoint | Who | What |
   |---|---|---|
-  | `POST /v1/auth/register` | anyone | create a customer account (optional; guests can buy without one) |
+  | `GET /v1/auth/options` | anyone | whether customer accounts are on, and which "Sign in with …" buttons to show |
+  | `POST /v1/auth/register` | anyone | create a customer account, when [customer accounts](#customer-accounts) are on |
   | `POST /v1/auth/login` | anyone | log in (customers, staff and admins alike) |
+  | `GET /v1/auth/sign-in/{id}` | anyone | sign in with Google, Apple, GitHub…; see [Sign in with…](#sign-in-with-google-apple-or-github) |
   | `POST /v1/auth/logout` | logged in | end this session |
   | `GET /v1/auth/me` | logged in | who am I |
   | `GET /v1/admin/users` | admin | list admin and staff accounts |

@@ -1,4 +1,5 @@
-//! Accounts, passwords, sessions and first-time setup.
+//! Accounts, passwords, sessions, first-time setup and signing in through
+//! other providers (see [`sign_in`]).
 //!
 //! Login gives back an opaque session token that clients send as
 //! `Authorization: Bearer <token>`. Handlers ask for a logged-in user by taking
@@ -8,8 +9,11 @@ pub mod extract;
 pub mod password;
 pub mod session;
 pub mod setup;
+pub mod sign_in;
 pub mod users;
 
+use axum::http::StatusCode;
+use serde_json::json;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
@@ -36,6 +40,8 @@ pub enum AuthError {
     InvalidSetupToken,
     #[error("setup has already been completed")]
     SetupAlreadyDone,
+    #[error("customer accounts are turned off; checkout works without one")]
+    CustomerAccountsDisabled,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error("password hashing failed: {0}")]
@@ -52,9 +58,22 @@ impl From<AuthError> for AppError {
             AuthError::InvalidCredentials => AppError::Unauthorized,
             AuthError::Locked { retry_after_secs } => AppError::RateLimited { retry_after_secs },
             AuthError::InvalidSetupToken => AppError::Forbidden,
+            AuthError::CustomerAccountsDisabled => customer_accounts_disabled(),
             AuthError::Database(e) => e.into(),
             AuthError::Hashing(msg) => AppError::Internal(anyhow::anyhow!(msg)),
         }
+    }
+}
+
+/// The 403 every customer-only action answers while customer accounts are off.
+pub(crate) fn customer_accounts_disabled() -> AppError {
+    AppError::Rejected {
+        status: StatusCode::FORBIDDEN,
+        detail: AuthError::CustomerAccountsDisabled.to_string(),
+        extra: json!({"code": "customer_accounts_disabled"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
     }
 }
 
@@ -65,7 +84,13 @@ pub struct LoggedIn {
 }
 
 /// Creates a customer account and logs it in.
+///
+/// # Errors
+/// `CustomerAccountsDisabled` unless `auth.customer_accounts` is on.
 pub async fn register(db: &PgPool, cfg: &AuthConfig, email: &str, password: String) -> Result<LoggedIn, AuthError> {
+    if !cfg.customer_accounts {
+        return Err(AuthError::CustomerAccountsDisabled);
+    }
     let email = users::normalize_email(email)?;
     password::validate(&password, cfg.min_password_length)?;
     let hash = password::hash(password).await?;
@@ -83,7 +108,8 @@ pub async fn register(db: &PgPool, cfg: &AuthConfig, email: &str, password: Stri
 ///
 /// # Errors
 /// `InvalidCredentials` for an unknown email or wrong password (indistinguishable
-/// on purpose), `Locked` while the account is locked.
+/// on purpose), `Locked` while the account is locked, `CustomerAccountsDisabled`
+/// for a customer's correct password while customer accounts are off.
 pub async fn login(db: &PgPool, cfg: &AuthConfig, email: &str, password: String) -> Result<LoggedIn, AuthError> {
     let email = users::normalize_email(email).map_err(|_| AuthError::InvalidCredentials)?;
     let row = sqlx::query!(
@@ -126,6 +152,9 @@ pub async fn login(db: &PgPool, cfg: &AuthConfig, email: &str, password: String)
         .execute(db)
         .await?;
         return Err(AuthError::InvalidCredentials);
+    }
+    if row.role == Role::Customer && !cfg.customer_accounts {
+        return Err(AuthError::CustomerAccountsDisabled);
     }
 
     let mut tx = db.begin().await?;

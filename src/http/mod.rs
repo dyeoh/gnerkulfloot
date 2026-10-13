@@ -35,6 +35,7 @@ pub mod docs;
 mod health;
 mod payments;
 mod setup;
+mod sign_in;
 
 pub fn routes(state: &AppState) -> Router<AppState> {
     let (mut router, spec) = api_routes(state).split_for_parts();
@@ -56,7 +57,8 @@ fn api_routes(state: &AppState) -> OpenApiRouter<AppState> {
     // Endpoints that take passwords or the setup token get a much tighter budget.
     let credentials = OpenApiRouter::new()
         .merge(auth::credential_routes())
-        .merge(setup::credential_routes());
+        .merge(setup::credential_routes())
+        .merge(sign_in::credential_routes());
     let credentials = with_limit(credentials, state, "auth", rl.auth);
     // Placing an order holds stock, so it gets its own budget.
     let ordering = with_limit(checkout::order_routes(), state, "orders", rl.orders);
@@ -71,6 +73,7 @@ fn api_routes(state: &AppState) -> OpenApiRouter<AppState> {
         .merge(checkout::routes())
         .merge(ordering)
         .merge(setup::routes())
+        .merge(sign_in::routes())
         .merge(credentials);
     let v1 = with_limit(v1, state, "global", rl.global);
 
@@ -128,6 +131,7 @@ mod tests {
             ("health.rs", include_str!("health.rs")),
             ("payments.rs", include_str!("payments.rs")),
             ("setup.rs", include_str!("setup.rs")),
+            ("sign_in.rs", include_str!("sign_in.rs")),
         ];
         for (name, source) in modules {
             assert!(

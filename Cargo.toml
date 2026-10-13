@@ -3,7 +3,7 @@ name = "gnerkulfloot"
 version = "0.1.2"
 publish = false
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "Headless shop backend"
 license = "MIT"
 
@@ -43,6 +43,7 @@ webp = { version = "0.3", default-features = false }
 utoipa = { version = "5", features = ["axum_extras", "uuid", "time"] }
 utoipa-axum = "0.2"
 utoipa-scalar = { version = "0.3", features = ["axum"] }
+jsonwebtoken = { version = "11", features = ["rust_crypto"] }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "webp"] }

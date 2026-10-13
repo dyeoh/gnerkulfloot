@@ -1,7 +1,8 @@
 //! Axum extractors for authentication. Put one in a handler's arguments and
 //! the handler only runs for callers who qualify:
 //!
-//! - [`CurrentUser`]: any logged-in account (401 otherwise)
+//! - [`CurrentUser`]: any logged-in account (401 otherwise, and for customers
+//!   while customer accounts are off)
 //! - [`StaffUser`]: admin or staff (403 for customers)
 //! - [`AdminUser`]: admin only
 //! - [`OptionalUser`]: the user if a token is sent (guests allowed), 401 for a bad token
@@ -38,10 +39,14 @@ impl FromRequestParts<AppState> for CurrentUser {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let BearerToken(token) = BearerToken::from_request_parts(parts, state).await?;
-        session::lookup(&state.db, &token)
+        let user = session::lookup(&state.db, &token)
             .await?
-            .map(CurrentUser)
-            .ok_or(AppError::Unauthorized)
+            .ok_or(AppError::Unauthorized)?;
+        // Sessions from before customer accounts were switched off stop working too.
+        if user.role == Role::Customer && !state.config.auth.customer_accounts {
+            return Err(AppError::Unauthorized);
+        }
+        Ok(CurrentUser(user))
     }
 }
 

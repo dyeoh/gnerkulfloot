@@ -67,6 +67,15 @@ pub async fn run_once(state: &AppState) {
         tracing::error!(error = %e, "purging expired sessions failed");
     }
     if let Err(e) = sqlx::query!(
+        "WITH a AS (DELETE FROM sign_in_attempts WHERE expires_at < now())
+         DELETE FROM sign_in_codes WHERE expires_at < now()"
+    )
+    .execute(&state.db)
+    .await
+    {
+        tracing::error!(error = %e, "purging expired sign-ins failed");
+    }
+    if let Err(e) = sqlx::query!(
         "DELETE FROM idempotency_keys WHERE created_at < now() - make_interval(hours => $1)",
         IDEMPOTENCY_TTL_HOURS
     )

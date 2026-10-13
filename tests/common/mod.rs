@@ -32,7 +32,11 @@ pub fn config() -> Config {
             max_connections: 1,
         },
         shop: ShopConfig::default(),
-        auth: AuthConfig::default(),
+        // Most tests register customers; tests of the default turn this back off.
+        auth: AuthConfig {
+            customer_accounts: true,
+            ..Default::default()
+        },
         setup: SetupConfig::default(),
         rate_limit: RateLimitConfig {
             enabled: false,

@@ -311,3 +311,55 @@ async fn polling_setup_status_does_not_use_login_budget(db: PgPool) {
         StatusCode::UNAUTHORIZED
     );
 }
+
+#[sqlx::test]
+async fn customer_accounts_are_off_by_default(db: PgPool) {
+    let creds = json!({"email": "shopper@shop.test", "password": PW});
+    // A customer registered while accounts were on…
+    let on = common::router(db.clone(), common::config());
+    let reg = send(&on, "POST", "/v1/auth/register", None, Some(creds.clone())).await;
+    assert_eq!(reg.status, StatusCode::CREATED);
+    let customer = reg.json["token"].as_str().unwrap().to_owned();
+
+    // …then the shop goes back to the default.
+    let mut config = common::config();
+    config.auth = Default::default();
+    let app = common::router(db.clone(), config);
+    let admin = setup_admin(&app, &db).await;
+
+    let options = send(&app, "GET", "/v1/auth/options", None, None).await;
+    assert_eq!(options.json, json!({"customer_accounts": false, "sign_in_with": []}));
+
+    let reg = send(
+        &app,
+        "POST",
+        "/v1/auth/register",
+        None,
+        Some(json!({"email": "new@shop.test", "password": PW})),
+    )
+    .await;
+    assert_eq!(reg.status, StatusCode::FORBIDDEN);
+    assert_eq!(reg.json["code"], "customer_accounts_disabled");
+
+    let login = send(&app, "POST", "/v1/auth/login", None, Some(creds)).await;
+    assert_eq!(login.status, StatusCode::FORBIDDEN);
+    assert_eq!(login.json["code"], "customer_accounts_disabled");
+    // Wrong passwords still look like any other failed login.
+    let wrong = send(
+        &app,
+        "POST",
+        "/v1/auth/login",
+        None,
+        Some(json!({"email": "shopper@shop.test", "password": "not the password"})),
+    )
+    .await;
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+
+    // The old session stops working; staff are unaffected.
+    assert_eq!(
+        send(&app, "GET", "/v1/auth/me", Some(&customer), None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let me = send(&app, "GET", "/v1/auth/me", Some(&admin), None).await;
+    assert_eq!(me.json["role"], "admin");
+}

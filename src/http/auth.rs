@@ -52,7 +52,8 @@ impl From<LoggedIn> for SessionResponse {
 /// Register a customer account
 ///
 /// Creates a customer account and logs it in. Optional: guests can buy
-/// without one.
+/// without one. Answers 403 `customer_accounts_disabled` unless the shop has
+/// turned customer accounts on (see `GET /auth/options`).
 #[utoipa::path(
     post,
     path = "/auth/register",
@@ -61,6 +62,8 @@ impl From<LoggedIn> for SessionResponse {
     responses(
         (status = 201, description = "Registered and logged in", body = SessionResponse),
         (status = 400, response = BadRequest),
+        (status = 403, description = "Customer accounts are turned off",
+            body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "That email already has an account",
             body = Problem, content_type = "application/problem+json"),
         (status = 429, response = RateLimited),
@@ -79,7 +82,8 @@ async fn register(
 /// For customers, staff and admins alike. Send the returned `token` on later
 /// requests as `Authorization: Bearer <token>`. Several wrong passwords in a
 /// row lock the account for a while, whatever IP they come from; a locked
-/// account answers 429 with `Retry-After`.
+/// account answers 429 with `Retry-After`. While customer accounts are off,
+/// customers get 403 `customer_accounts_disabled`.
 #[utoipa::path(
     post,
     path = "/auth/login",
@@ -88,6 +92,8 @@ async fn register(
     responses(
         (status = 200, description = "Logged in", body = SessionResponse),
         (status = 401, response = Unauthorized),
+        (status = 403, description = "Customer accounts are turned off",
+            body = Problem, content_type = "application/problem+json"),
         (status = 429, response = RateLimited),
     ),
 )]
