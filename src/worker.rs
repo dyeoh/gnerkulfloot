@@ -25,7 +25,7 @@ pub async fn run(state: AppState) {
     let mut polls: u32 = 0;
     loop {
         tick.tick().await;
-        if polls % SWEEP_EVERY == 0 {
+        if polls.is_multiple_of(SWEEP_EVERY) {
             run_once(&state).await;
         } else {
             run_jobs(&state).await;
