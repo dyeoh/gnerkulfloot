@@ -11,6 +11,7 @@ pub mod session;
 pub mod setup;
 pub mod sign_in;
 pub mod users;
+pub mod verify;
 
 use axum::http::StatusCode;
 use serde_json::json;
@@ -19,7 +20,11 @@ use time::{Duration, OffsetDateTime};
 
 pub use users::{Role, User};
 
-use crate::{config::AuthConfig, error::AppError};
+use crate::{
+    config::AuthConfig,
+    error::AppError,
+    jobs::{self, Job},
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
@@ -42,6 +47,10 @@ pub enum AuthError {
     SetupAlreadyDone,
     #[error("customer accounts are turned off; checkout works without one")]
     CustomerAccountsDisabled,
+    #[error("this link isn't valid or was already used")]
+    InvalidToken,
+    #[error("this link has expired; ask for a new one")]
+    VerificationExpired,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error("password hashing failed: {0}")]
@@ -59,22 +68,29 @@ impl From<AuthError> for AppError {
             AuthError::Locked { retry_after_secs } => AppError::RateLimited { retry_after_secs },
             AuthError::InvalidSetupToken => AppError::Forbidden,
             AuthError::CustomerAccountsDisabled => customer_accounts_disabled(),
+            AuthError::InvalidToken => rejected(StatusCode::BAD_REQUEST, "invalid_token", &err),
+            AuthError::VerificationExpired => rejected(StatusCode::BAD_REQUEST, "verification_expired", &err),
             AuthError::Database(e) => e.into(),
             AuthError::Hashing(msg) => AppError::Internal(anyhow::anyhow!(msg)),
         }
     }
 }
 
+fn rejected(status: StatusCode, code: &str, err: &AuthError) -> AppError {
+    AppError::Rejected {
+        status,
+        detail: err.to_string(),
+        extra: json!({ "code": code }).as_object().cloned().unwrap_or_default(),
+    }
+}
+
 /// The 403 every customer-only action answers while customer accounts are off.
 pub(crate) fn customer_accounts_disabled() -> AppError {
-    AppError::Rejected {
-        status: StatusCode::FORBIDDEN,
-        detail: AuthError::CustomerAccountsDisabled.to_string(),
-        extra: json!({"code": "customer_accounts_disabled"})
-            .as_object()
-            .cloned()
-            .unwrap_or_default(),
-    }
+    rejected(
+        StatusCode::FORBIDDEN,
+        "customer_accounts_disabled",
+        &AuthError::CustomerAccountsDisabled,
+    )
 }
 
 /// A user together with the session token they just received.
@@ -83,7 +99,8 @@ pub struct LoggedIn {
     pub session: session::NewSession,
 }
 
-/// Creates a customer account and logs it in.
+/// Creates a customer account, logs it in and queues the email that confirms
+/// its address (see [`verify`]).
 ///
 /// # Errors
 /// `CustomerAccountsDisabled` unless `auth.customer_accounts` is on.
@@ -97,11 +114,22 @@ pub async fn register(db: &PgPool, cfg: &AuthConfig, email: &str, password: Stri
     let mut tx = db.begin().await?;
     let user = users::create(&mut tx, &email, Some(&hash), Role::Customer).await?;
     let session = session::create(&mut tx, user.id, cfg.session_ttl_hours).await?;
+    jobs::enqueue(&mut tx, &Job::VerifyEmail { user_id: user.id }).await?;
     tx.commit().await?;
     Ok(LoggedIn { user, session })
 }
 
-/// Checks a password and opens a session.
+/// Sends a new confirmation link, unless the email is already verified.
+pub async fn resend_verification(db: &PgPool, user_id: uuid::Uuid) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin().await?;
+    if !verify::is_verified(&mut tx, user_id).await? {
+        jobs::enqueue(&mut tx, &Job::VerifyEmail { user_id }).await?;
+    }
+    tx.commit().await
+}
+
+/// Checks a password and opens a session. A verified account also picks up
+/// any guest orders placed with its email since it last logged in.
 ///
 /// Repeated failures lock the account for `lockout_minutes`, which stops
 /// password guessing from many IPs that the per-IP rate limit alone can't catch.
@@ -165,6 +193,7 @@ pub async fn login(db: &PgPool, cfg: &AuthConfig, email: &str, password: String)
     .execute(&mut *tx)
     .await?;
     let session = session::create(&mut tx, row.id, cfg.session_ttl_hours).await?;
+    verify::claim_guest_orders(&mut tx, row.id).await?;
     tx.commit().await?;
 
     let user = User {

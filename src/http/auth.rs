@@ -1,4 +1,5 @@
-//! Customer registration, login and logout. Staff and admins log in here too.
+//! Customer registration, login, logout and email confirmation. Staff and
+//! admins log in here too.
 
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -9,15 +10,21 @@ use crate::{
         self, LoggedIn, User,
         extract::{BearerToken, CurrentUser},
         session::{self, NewSession},
+        verify,
     },
     error::{AppError, Problem},
     http::docs::{BadRequest, RateLimited, Unauthorized},
     state::AppState,
 };
 
-/// Routes that take passwords; mounted behind the strict "auth" rate limit.
+/// Routes that take passwords or one-time tokens, or send email; mounted
+/// behind the strict "auth" rate limit.
 pub fn credential_routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(register)).routes(routes!(login))
+    OpenApiRouter::new()
+        .routes(routes!(register))
+        .routes(routes!(login))
+        .routes(routes!(verify_email))
+        .routes(routes!(resend_verification))
 }
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -123,6 +130,16 @@ async fn logout(State(state): State<AppState>, BearerToken(token): BearerToken) 
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The logged-in user, and whether their email is confirmed.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct Me {
+    #[serde(flatten)]
+    pub user: User,
+    /// False until the customer opens the link we emailed. Until then, guest
+    /// orders placed with this email don't show up in the account.
+    pub email_verified: bool,
+}
+
 /// Who am I
 #[utoipa::path(
     get,
@@ -130,10 +147,67 @@ async fn logout(State(state): State<AppState>, BearerToken(token): BearerToken) 
     tag = "auth",
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "The logged-in user", body = User),
+        (status = 200, description = "The logged-in user", body = Me),
         (status = 401, response = Unauthorized),
     ),
 )]
-async fn me(CurrentUser(user): CurrentUser) -> Json<User> {
-    Json(user)
+async fn me(State(state): State<AppState>, CurrentUser(user): CurrentUser) -> Result<Json<Me>, AppError> {
+    let email_verified = verify::is_verified(&mut *state.db.acquire().await?, user.id).await?;
+    Ok(Json(Me { user, email_verified }))
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+pub struct VerifyEmail {
+    /// The `token` from the link in the confirmation email.
+    pub token: String,
+}
+
+/// Confirm an email address
+///
+/// Opens the link from the confirmation email: the account's email counts as
+/// verified, and guest orders placed with it join the account. No login
+/// needed, since the link may be opened on another device. Using a link uses up
+/// every link sent to that account.
+///
+/// Answers 400 with `code` `verification_expired` for a link past its expiry
+/// (offer to send a new one), or `invalid_token` for an unknown or used one.
+#[utoipa::path(
+    post,
+    path = "/auth/verify-email",
+    tag = "auth",
+    request_body = VerifyEmail,
+    responses(
+        (status = 204, description = "Email confirmed"),
+        (status = 400, description = "`verification_expired` or `invalid_token`",
+            body = Problem, content_type = "application/problem+json"),
+        (status = 429, response = RateLimited),
+    ),
+)]
+async fn verify_email(State(state): State<AppState>, Json(body): Json<VerifyEmail>) -> Result<StatusCode, AppError> {
+    verify::confirm(&state.db, &body.token).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Send a new confirmation link
+///
+/// Emails the logged-in user another link to confirm their address. Does
+/// nothing if it's already confirmed. Links already sent keep working until
+/// they expire.
+#[utoipa::path(
+    post,
+    path = "/auth/verify-email/resend",
+    tag = "auth",
+    security(("bearer" = [])),
+    responses(
+        (status = 202, description = "A new link is on its way, unless the email is already confirmed"),
+        (status = 401, response = Unauthorized),
+        (status = 429, response = RateLimited),
+    ),
+)]
+async fn resend_verification(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+) -> Result<StatusCode, AppError> {
+    auth::resend_verification(&state.db, user.id).await?;
+    Ok(StatusCode::ACCEPTED)
 }

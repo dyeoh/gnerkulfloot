@@ -37,7 +37,15 @@ pub async fn run(state: AppState) {
 /// Runs the jobs that are due, until none are left.
 pub async fn run_jobs(state: &AppState) {
     loop {
-        match jobs::run_due(&state.db, &*state.mail, &state.config.shop, &state.config.checkout).await {
+        match jobs::run_due(
+            &state.db,
+            &*state.mail,
+            &state.config.shop,
+            &state.config.checkout,
+            &state.config.auth,
+        )
+        .await
+        {
             Ok(0) => return,
             Ok(_) => continue,
             Err(e) => {
@@ -74,6 +82,12 @@ pub async fn run_once(state: &AppState) {
     .await
     {
         tracing::error!(error = %e, "purging expired sign-ins failed");
+    }
+    if let Err(e) = sqlx::query!("DELETE FROM email_verifications WHERE expires_at < now()")
+        .execute(&state.db)
+        .await
+    {
+        tracing::error!(error = %e, "purging expired email confirmations failed");
     }
     if let Err(e) = sqlx::query!(
         "DELETE FROM idempotency_keys WHERE created_at < now() - make_interval(hours => $1)",

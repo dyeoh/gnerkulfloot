@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE orders o SET customer_id = u.id, updated_at = now()\n         FROM users u\n         WHERE u.id = $1 AND u.email_verified_at IS NOT NULL\n           AND o.customer_id IS NULL AND o.email = u.email",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8279dccdc7dc1a88fcaa92a458b87cdd3243497a3c56bae6cf72a9f7eb7c2bda"
+}

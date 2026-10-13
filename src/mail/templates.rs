@@ -28,6 +28,10 @@ static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
         .expect("order_paid.txt is valid");
     env.add_template("order.html", include_str!("templates/order.html"))
         .expect("order.html is valid");
+    env.add_template("verify_email.txt", include_str!("templates/verify_email.txt"))
+        .expect("verify_email.txt is valid");
+    env.add_template("verify_email.html", include_str!("templates/verify_email.html"))
+        .expect("verify_email.html is valid");
     env
 });
 
@@ -106,6 +110,20 @@ pub fn render_order_email(
         subject: format!("{subject} · {shop}"),
         text: TEMPLATES.get_template(text_template)?.render(&ctx)?,
         html: TEMPLATES.get_template("order.html")?.render(&ctx)?,
+    })
+}
+
+/// Renders the email with a link that confirms `to` belongs to the account.
+///
+/// # Errors
+/// Only if a template is broken, which tests catch.
+pub fn render_verify_email(to: &str, link: &str, shop: &str, valid_for_hours: i64) -> Result<Email, minijinja::Error> {
+    let ctx = context! { link, shop, valid_for => duration_words(valid_for_hours.max(1) * 60) };
+    Ok(Email {
+        to: to.to_owned(),
+        subject: format!("Confirm your email · {shop}"),
+        text: TEMPLATES.get_template("verify_email.txt")?.render(&ctx)?,
+        html: TEMPLATES.get_template("verify_email.html")?.render(&ctx)?,
     })
 }
 

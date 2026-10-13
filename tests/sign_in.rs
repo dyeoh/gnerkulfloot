@@ -365,6 +365,26 @@ async fn new_people_get_a_customer_account_only_when_accounts_are_on(db: PgPool)
 }
 
 #[sqlx::test]
+async fn a_verified_provider_email_brings_in_guest_orders(db: PgPool) {
+    let fake = FakeProvider::start().await;
+    let app = common::router(db.clone(), config_with([("fake", oidc(&fake))], true));
+    let admin = admin_token(&app, &db).await;
+    let sku = common::sellable_sku(&app, &admin).await;
+    let order = common::place_order(&app, &sku, "guest@shop.test", None).await;
+
+    let back = sign_in_oidc(&app, &fake, |s| {
+        fake.claims("sub-g", "Guest@Shop.test", true, s.nonce())
+    })
+    .await;
+    let session = complete(&app, &back["code"]).await;
+    let token = session.json["token"].as_str().unwrap();
+    let me = send(&app, "GET", "/v1/auth/me", Some(token), None).await;
+    assert_eq!(me.json["email_verified"], true, "the provider vouched for it");
+    let mine = send(&app, "GET", "/v1/me/orders", Some(token), None).await;
+    assert_eq!(mine.json["items"][0]["id"], order.as_str());
+}
+
+#[sqlx::test]
 async fn unverified_emails_are_never_linked(db: PgPool) {
     let fake = FakeProvider::start().await;
     let app = common::router(db.clone(), config_with([("fake", oidc(&fake))], true));

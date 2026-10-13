@@ -20,7 +20,6 @@ mod oidc;
 use std::{collections::BTreeMap, sync::Arc};
 
 use anyhow::Context;
-use argon2::password_hash::rand_core::{OsRng, RngCore};
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::Url;
@@ -32,7 +31,7 @@ use uuid::Uuid;
 pub use github::Github;
 pub use oidc::Oidc;
 
-use super::{AuthError, LoggedIn, Role, User, session, users};
+use super::{AuthError, LoggedIn, Role, User, session, users, verify};
 use crate::{
     config::{AuthConfig, Config, SignInConfig},
     error::AppError,
@@ -210,12 +209,6 @@ fn check_return_to(return_to: &str, allowed_origins: &[String]) -> Result<Url, S
     }
 }
 
-fn random_token() -> String {
-    let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
-    URL_SAFE_NO_PAD.encode(bytes)
-}
-
 fn pkce_challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
@@ -235,7 +228,11 @@ pub async fn start(
         .public_url
         .as_deref()
         .ok_or(SignInError::UnknownProvider)?;
-    let (state, nonce, verifier) = (random_token(), random_token(), random_token());
+    let (state, nonce, verifier) = (
+        session::random_token(),
+        session::random_token(),
+        session::random_token(),
+    );
     sqlx::query!(
         "INSERT INTO sign_in_attempts (state_hash, provider, code_verifier, nonce, return_to, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6)",
@@ -398,13 +395,16 @@ async fn resolve_user(
     )
     .execute(&mut *tx)
     .await?;
+    // The provider vouched for this address, which is the account's: that's
+    // as good as a confirmation link.
+    verify::mark_verified(&mut tx, user.id).await?;
     tx.commit().await?;
     tracing::info!(provider, user_id = %user.id, "linked sign-in to account");
     Ok(user)
 }
 
 async fn issue_code(db: &PgPool, user_id: Uuid) -> Result<String, SignInError> {
-    let code = random_token();
+    let code = session::random_token();
     sqlx::query!(
         "INSERT INTO sign_in_codes (code_hash, user_id, expires_at) VALUES ($1, $2, $3)",
         session::hash_token(&code),
@@ -435,6 +435,7 @@ pub async fn complete(db: &PgPool, cfg: &AuthConfig, code: &str) -> Result<Logge
         return Err(SignInError::CustomerAccountsDisabled);
     }
     let session = session::create(&mut tx, user.id, cfg.session_ttl_hours).await?;
+    verify::claim_guest_orders(&mut tx, user.id).await?;
     tx.commit().await?;
     Ok(LoggedIn { user, session })
 }

@@ -177,6 +177,10 @@ editing a rule later never changes past orders.
   account by email **only** when the provider says the email is verified.
 - Customer accounts are off by default (`auth.customer_accounts`): customers
   can't register, log in or use old sessions until a shop turns them on.
+- Guest orders join an account by email **only** once that email is verified:
+  by a confirmation link (`auth::verify`, hashed single-use token with an
+  expiry) or by a provider that says it's verified. Registering with a
+  password proves nothing about the address.
 
 ---
 

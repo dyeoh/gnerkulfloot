@@ -139,3 +139,56 @@ async fn into_res(res: Response) -> Res {
     let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     Res { status, headers, json }
 }
+
+/// A product with one SKU (MYR 10.00) and a Malaysian shipping rate, so orders
+/// can be placed. Returns the SKU id.
+pub async fn sellable_sku(app: &Router, admin: &str) -> String {
+    let a = Some(admin);
+    let p = send(
+        app,
+        "POST",
+        "/v1/admin/products",
+        a,
+        Some(serde_json::json!({"name": "Kuih Lapis", "status": "active"})),
+    )
+    .await;
+    let pid = p.json["id"].as_str().unwrap();
+    let sku = send(
+        app,
+        "POST",
+        &format!("/v1/admin/products/{pid}/skus"),
+        a,
+        Some(serde_json::json!({
+            "code": "KL-1", "name": "Box of 10", "stock_available": 100, "prices": [{"currency": "MYR", "amount": 1000}]
+        })),
+    )
+    .await;
+    let zone = send(
+        app,
+        "POST",
+        "/v1/admin/shipping/zones",
+        a,
+        Some(serde_json::json!({"name": "MY", "regions": [{"country": "MY"}]})),
+    )
+    .await;
+    let zone = zone.json["id"].as_str().unwrap();
+    send(
+        app,
+        "POST",
+        &format!("/v1/admin/shipping/zones/{zone}/rates"),
+        a,
+        Some(serde_json::json!({"name": "Pos Laju", "currency": "MYR", "amount": 800})),
+    )
+    .await;
+    sku.json["id"].as_str().unwrap().to_owned()
+}
+
+/// Places an order for one unit of `sku`, as a guest or (with `token`) a customer. Returns its id.
+pub async fn place_order(app: &Router, sku: &str, email: &str, token: Option<&str>) -> String {
+    let res = send(app, "POST", "/v1/orders", token, Some(serde_json::json!({
+        "email": email, "currency": "MYR", "lines": [{"sku_id": sku, "quantity": 1}],
+        "shipping_address": {"name": "Siti", "line1": "1 Jalan Ampang", "city": "Kuala Lumpur", "postcode": "50450", "country": "MY"}
+    }))).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    res.json["order"]["id"].as_str().unwrap().to_owned()
+}

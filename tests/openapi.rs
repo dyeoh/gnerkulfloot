@@ -87,6 +87,8 @@ const OPERATIONS: &[&str] = &[
     "GET /v1/auth/sign-in/{provider}",
     "GET /v1/auth/sign-in/{provider}/callback",
     "POST /v1/auth/sign-in/{provider}/callback",
+    "POST /v1/auth/verify-email",
+    "POST /v1/auth/verify-email/resend",
     "GET /v1/categories",
     "POST /v1/checkout/quote",
     "GET /v1/me/orders",

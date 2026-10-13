@@ -159,6 +159,11 @@ async fn serve(config: Config, with_worker: bool) -> anyhow::Result<()> {
         );
     }
 
+    if config.auth.customer_accounts && config.auth.verify_email_url.is_none() {
+        tracing::warn!(
+            "auth.verify_email_url is not set: customers can't confirm their email, so guest orders won't join their accounts"
+        );
+    }
     let bind = config.server.bind;
     let state = AppState::new(pool, config).context("setting up adapters")?;
     if with_worker {

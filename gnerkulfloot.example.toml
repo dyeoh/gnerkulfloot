@@ -29,6 +29,10 @@ min_password_length = 10
 max_failed_logins = 5          # wrong passwords in a row before the account is locked…
 lockout_minutes = 15           # …for this long
 customer_accounts = false      # true lets shoppers register and log in; false = guest checkout only
+# The storefront page that confirms a customer's email; {token} is replaced.
+# Until they confirm, guest orders placed with that email stay out of the account.
+# verify_email_url = "https://shop.example.com/account/verify/?token={token}"
+verify_email_ttl_hours = 24    # how long a confirmation link works
 
 # "Sign in with …" options, each under a name of your choosing that appears in
 # URLs. None by default. Providers send people back to

@@ -89,10 +89,12 @@ Every key is listed there with a comment. The ones you're most likely to change:
 | `server.trusted_proxies` | `[]` | CIDRs of your load balancer/reverse proxy. **Set this when running behind one**, or every visitor looks like the proxy and shares one rate limit. |
 | `server.public_url` | *(unset)* | Where browsers reach this API, e.g. `https://api.example.com`. Needed for [sign-in with Google/Apple/GitHub](#sign-in-with-google-apple-or-github). |
 | `server.api_docs` | `true` | Serve the OpenAPI spec at `/openapi.json` and an interactive API reference at `/docs`. |
-| `rate_limit.global`, `rate_limit.auth` | 300/min, 10/min | Requests allowed per client IP. `auth` covers login, register, setup and starting a sign-in. |
+| `rate_limit.global`, `rate_limit.auth` | 300/min, 10/min | Requests allowed per client IP. `auth` covers login, register, setup, starting a sign-in and confirming or resending an email link. |
 | `auth.max_failed_logins`, `auth.lockout_minutes` | 5, 15 | Wrong passwords in a row before an account is locked, and for how long. |
 | `auth.session_ttl_hours` | 720 | How long a login lasts (30 days). |
 | `auth.customer_accounts` | `false` | Let shoppers register and log in. Off means guest checkout only; see [Customer accounts](#customer-accounts). |
+| `auth.verify_email_url` | *(unset)* | Your storefront's page for confirming an email, with `{token}` in it, e.g. `https://shop.example.com/account/verify/?token={token}`. See [Confirming emails](#confirming-emails). |
+| `auth.verify_email_ttl_hours` | 24 | How long a confirmation link works. |
 | `rate_limit.orders` | 10/min | Orders one IP can place. Each order holds stock, so this stops a script tying it all up. |
 | `checkout.payment_window_minutes` | 1440 | How long an unpaid order holds its stock (24 h). With online payments confirming automatically, 30–60 is plenty; keep it long if staff confirm payments by hand. |
 | `tax.prices_include_tax` | `false` | `true` if your prices already include tax (tax is then shown as "included", not added). |
@@ -209,6 +211,33 @@ storefront which case it's in:
 ```json
 { "customer_accounts": false, "sign_in_with": [{ "id": "google", "name": "Google" }] }
 ```
+
+### Confirming emails
+
+A customer's account shows the orders they placed while signed in. Orders they
+placed **as a guest** with the same email join the account only once they've
+proven the address is theirs. Otherwise anyone could register someone else's
+email and read their orders, addresses and phone numbers.
+
+- Registering with a password emails a link to `auth.verify_email_url`, with
+  the `{token}` filled in. The link works for `auth.verify_email_ttl_hours`
+  (24 by default), and the email says so.
+- Your storefront page posts the token to `POST /v1/auth/verify-email`
+  (`{"token": "…"}`, no login needed, since the link may be opened on another device).
+  `204` means confirmed: guest orders with that email are now in the account.
+  `400` comes with `"code": "verification_expired"` (offer a new link) or
+  `"invalid_token"` (unknown or already used).
+- `POST /v1/auth/verify-email/resend` (logged in) sends a new link. Older links
+  keep working until they expire, and using any one uses them all up.
+- `GET /v1/auth/me` includes `"email_verified": true|false`, so the storefront
+  can ask the customer to check their inbox.
+- "Sign in with …" accounts count as confirmed when the provider says the
+  email is verified.
+- After that, each login also picks up guest orders placed with the email since
+  the last one.
+
+Without `auth.verify_email_url`, no links are sent (the server warns at
+startup), and password accounts never see their guest orders.
 
 ## Sign in with Google, Apple or GitHub
 

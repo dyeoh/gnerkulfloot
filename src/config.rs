@@ -137,6 +137,12 @@ pub struct AuthConfig {
     /// Let shoppers register and log in. Off means guest checkout only; staff
     /// and admin logins work either way.
     pub customer_accounts: bool,
+    /// The storefront page that confirms an email address; `{token}` is
+    /// replaced. Without it, password accounts can't confirm their email and so
+    /// never see the guest orders placed with it.
+    pub verify_email_url: Option<String>,
+    /// How long a confirmation link works. At least 1.
+    pub verify_email_ttl_hours: i64,
     /// "Sign in with …" options, keyed by an id of your choosing (`google`),
     /// which appears in URLs. Leave empty to switch the feature off.
     pub sign_in_with: BTreeMap<String, SignInConfig>,
@@ -150,6 +156,8 @@ impl Default for AuthConfig {
             max_failed_logins: 5,
             lockout_minutes: 15,
             customer_accounts: false,
+            verify_email_url: None,
+            verify_email_ttl_hours: 24,
             sign_in_with: BTreeMap::new(),
         }
     }
