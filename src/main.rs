@@ -9,6 +9,7 @@ use gnerkulfloot::{
     auth::{Role, password, setup, users},
     config::{Config, LogFormat},
     db,
+    shipping::compare,
     state::AppState,
     worker,
 };
@@ -41,6 +42,23 @@ enum Command {
     /// Manage staff and admin accounts.
     #[command(subcommand)]
     Admin(AdminCommand),
+    /// Shipping tools.
+    #[command(subcommand)]
+    Shipping(ShippingCommand),
+}
+
+#[derive(Subcommand)]
+enum ShippingCommand {
+    /// Print the flat rates next to EasyParcel's courier prices, from the
+    /// ship-from address in the shipping settings. Needs EasyParcel connected.
+    Compare {
+        /// Weights in grams, comma-separated.
+        #[arg(long, value_delimiter = ',', default_value = "300,1000,1500,3000,5000")]
+        weights: Vec<i64>,
+        /// Destinations as POSTCODE:State, e.g. 50450:Kuala Lumpur. Default: major towns, West and East.
+        #[arg(long = "to", value_delimiter = ',')]
+        places: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -101,6 +119,32 @@ async fn main() -> anyhow::Result<()> {
         }) => {
             let pool = ready_pool(&config).await?;
             create_account(&pool, &config, &email, role, password_stdin).await
+        }
+        Command::Shipping(ShippingCommand::Compare { weights, places }) => {
+            let pool = ready_pool(&config).await?;
+            let state = AppState::new(pool, config).context("setting up adapters")?;
+            let easyparcel = state
+                .easyparcel
+                .as_ref()
+                .context("EasyParcel isn't configured: add [shipping.easyparcel]")?;
+            let places = if places.is_empty() {
+                compare::default_places()
+            } else {
+                places
+                    .iter()
+                    .map(|p| {
+                        let (postcode, state) = p.split_once(':').context("--to takes POSTCODE:State")?;
+                        Ok(compare::Place {
+                            label: state.trim().to_owned(),
+                            postcode: postcode.trim().to_owned(),
+                            state: state.trim().to_owned(),
+                        })
+                    })
+                    .collect::<anyhow::Result<_>>()?
+            };
+            let rows = compare::compare(&state.db, easyparcel, &places, &weights).await?;
+            print!("{}", compare::render(&rows));
+            Ok(())
         }
     }
 }

@@ -9,6 +9,7 @@
 //! also shows its prices at checkout.
 
 pub mod account;
+pub mod quote;
 
 use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,
@@ -63,6 +64,7 @@ pub struct EasyParcel {
     base: String,
     /// Where EasyParcel sends the admin back after connecting; `None` without `server.public_url`.
     redirect_uri: Option<String>,
+    cache: quote::Cache,
 }
 
 impl EasyParcel {
@@ -95,6 +97,7 @@ impl EasyParcel {
             cipher,
             base,
             redirect_uri,
+            cache: Default::default(),
         })
     }
 
@@ -145,13 +148,16 @@ impl EasyParcel {
                 .json()
                 .await
                 .map_err(|e| EasyParcelError::Unavailable(format!("unreadable answer ({status}): {e}")))?;
-            if status.is_server_error() {
-                return Err(EasyParcelError::Unavailable(format!(
-                    "{status}: {}",
-                    message(&envelope)
-                )));
+            // EasyParcel sometimes answers HTTP 200 with the real status in the body.
+            let inner = envelope
+                .get("status_code")
+                .and_then(Value::as_u64)
+                .and_then(|c| reqwest::StatusCode::from_u16(u16::try_from(c).ok()?).ok())
+                .unwrap_or(status);
+            if status.is_server_error() || inner.is_server_error() {
+                return Err(EasyParcelError::Unavailable(format!("{inner}: {}", message(&envelope))));
             }
-            if !status.is_success() {
+            if !status.is_success() || !inner.is_success() {
                 return Err(EasyParcelError::Rejected(message(&envelope)));
             }
             let data = envelope.get("data").cloned().unwrap_or(Value::Null);

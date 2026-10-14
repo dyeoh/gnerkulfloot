@@ -6,8 +6,11 @@
 //! re-quoted and its chosen option found again without trusting the client's
 //! price.
 
+pub mod compare;
 pub mod easyparcel;
 mod flat_rate;
+pub mod settings;
+pub mod subdivisions;
 pub mod zones;
 
 use std::sync::Arc;
@@ -108,19 +111,21 @@ pub fn from_config(cfg: &ShippingConfig, db: &PgPool, public_url: Option<&str>) 
         .clone()
         .map(|c| EasyParcel::new(db.clone(), c, public_url).map(Arc::new))
         .transpose()?;
-    let adapters = cfg
-        .adapters
-        .iter()
-        .filter_map(|kind| match kind {
-            ShippingAdapterKind::FlatRate => Some(Ok(Arc::new(FlatRate::new(db.clone())) as Arc<dyn ShippingAdapter>)),
-            // Quoting arrives with the next change; connecting and booking don't need it.
-            ShippingAdapterKind::Easyparcel => easyparcel.is_none().then(|| {
-                Err(anyhow::anyhow!(
-                    "shipping.adapters lists easyparcel, but there's no [shipping.easyparcel] section"
-                ))
-            }),
-        })
-        .collect::<anyhow::Result<_>>()?;
+    let adapters =
+        cfg.adapters
+            .iter()
+            .map(|kind| match kind {
+                ShippingAdapterKind::FlatRate => Ok(Arc::new(FlatRate::new(db.clone())) as Arc<dyn ShippingAdapter>),
+                ShippingAdapterKind::Easyparcel => easyparcel
+                    .clone()
+                    .map(|ep| ep as Arc<dyn ShippingAdapter>)
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "shipping.adapters lists easyparcel, but there's no [shipping.easyparcel] section"
+                        )
+                    }),
+            })
+            .collect::<anyhow::Result<_>>()?;
     Ok(Shipping { easyparcel, adapters })
 }
 

@@ -1,0 +1,13 @@
+{
+ "status_code": 200,
+ "request_id": "1791952070055.2d6e0402-fb0f-472b-97f2-28f04ac17640",
+ "message": "success",
+ "data": [],
+ "pagination": {
+  "next_page_token": null,
+  "next_shipment_number": null,
+  "has_more": false,
+  "limit": 50,
+  "filter_applied": null
+ }
+}

@@ -1,0 +1,19 @@
+{
+ "status_code": 200,
+ "request_id": "1791952067582.9e95353f-d547-42a8-b7f1-b4367bf9efb3",
+ "message": "Success",
+ "data": {
+  "wallet": [
+   {
+    "balance": 0,
+    "currency": "MYR"
+   }
+  ],
+  "free_credit_wallet": [
+   {
+    "balance": 0,
+    "currency": "MYR"
+   }
+  ]
+ }
+}

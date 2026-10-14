@@ -1,4 +1,5 @@
-//! Shipping zones and rates (for the flat-rate adapter) and tax rules.
+//! Shipping zones and rates (for the flat-rate adapter), the shop's shipping
+//! settings (ship-from address, box, markup) and tax rules.
 
 use axum::{
     Json,
@@ -12,7 +13,10 @@ use crate::{
     auth::extract::StaffUser,
     error::{AppError, Problem},
     http::docs::{BadRequest, Forbidden, NotFound, Unauthorized},
-    shipping::zones::{self, NewRate, Rate, RatePatch, Zone, ZoneInput, ZonePatch},
+    shipping::{
+        settings::{self, ShippingSettings},
+        zones::{self, NewRate, Rate, RatePatch, Zone, ZoneInput, ZonePatch},
+    },
     state::AppState,
     tax::{self, NewTaxRule, TaxRule, TaxRulePatch},
 };
@@ -23,8 +27,60 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(update_zone, delete_zone))
         .routes(routes!(create_rate))
         .routes(routes!(update_rate, delete_rate))
+        .routes(routes!(get_shipping_settings, update_shipping_settings))
         .routes(routes!(list_tax_rules, create_tax_rule))
         .routes(routes!(update_tax_rule, delete_tax_rule))
+}
+
+/// Shipping settings
+///
+/// Where parcels leave from, the box baskets are quoted in, which courier
+/// services to offer and the markup on their prices. Used by the `easyparcel`
+/// shipping adapter.
+#[utoipa::path(
+    get,
+    path = "/admin/shipping/settings",
+    tag = "admin-shipping",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The settings", body = ShippingSettings),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+    ),
+)]
+async fn get_shipping_settings(
+    State(state): State<AppState>,
+    _: StaffUser,
+) -> Result<Json<ShippingSettings>, AppError> {
+    Ok(Json(settings::load(&mut *state.db.acquire().await?).await?))
+}
+
+/// Change shipping settings
+///
+/// Replaces every setting. EasyParcel offers nothing at checkout until
+/// `origin.postcode` and `origin.subdivision` are set. Shoppers pay the
+/// courier's price × (1 + `percent_bp` / 10000) + `fixed`, rounded up to a
+/// multiple of `round_up_to`; all zero is the courier's price. Checkout may show
+/// old prices for up to five minutes after a change.
+#[utoipa::path(
+    put,
+    path = "/admin/shipping/settings",
+    tag = "admin-shipping",
+    request_body = ShippingSettings,
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The new settings", body = ShippingSettings),
+        (status = 400, response = BadRequest),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+    ),
+)]
+async fn update_shipping_settings(
+    State(state): State<AppState>,
+    _: StaffUser,
+    Json(body): Json<ShippingSettings>,
+) -> Result<Json<ShippingSettings>, AppError> {
+    Ok(Json(settings::save(&mut *state.db.acquire().await?, body).await?))
 }
 
 /// List shipping zones

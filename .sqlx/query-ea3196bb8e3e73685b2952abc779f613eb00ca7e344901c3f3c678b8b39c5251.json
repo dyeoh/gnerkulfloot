@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipping_settings SET origin_postcode = ''",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ea3196bb8e3e73685b2952abc779f613eb00ca7e344901c3f3c678b8b39c5251"
+}

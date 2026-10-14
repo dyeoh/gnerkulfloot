@@ -116,6 +116,34 @@ impl Money {
         Ok(Money::new(amount, self.currency))
     }
 
+    /// Rounds up to the next multiple of `step`, e.g. to whole ringgit with a
+    /// step of 100. A `step` of zero or less leaves the amount alone.
+    ///
+    /// ```
+    /// use gnerkulfloot::money::Money;
+    /// use iso_currency::Currency;
+    ///
+    /// let price = Money::new(1512, Currency::MYR); // RM15.12
+    /// assert_eq!(price.round_up_to(100).unwrap().amount, 1600);
+    /// assert_eq!(price.round_up_to(50).unwrap().amount, 1550);
+    /// assert_eq!(Money::new(1600, Currency::MYR).round_up_to(100).unwrap().amount, 1600);
+    /// ```
+    ///
+    /// # Errors
+    /// `Overflow` if the result doesn't fit.
+    pub fn round_up_to(self, step: i64) -> Result<Money, MoneyError> {
+        if step <= 0 {
+            return Ok(self);
+        }
+        let rem = self.amount.rem_euclid(step);
+        let amount = if rem == 0 {
+            self.amount
+        } else {
+            self.amount.checked_add(step - rem).ok_or(MoneyError::Overflow)?
+        };
+        Ok(Money::new(amount, self.currency))
+    }
+
     /// Adds up amounts that must all be in `currency`. An empty list sums to zero.
     ///
     /// # Errors

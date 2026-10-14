@@ -67,6 +67,8 @@ const OPERATIONS: &[&str] = &[
     "POST /v1/admin/shipping/easyparcel/connect",
     "DELETE /v1/admin/shipping/rates/{id}",
     "PATCH /v1/admin/shipping/rates/{id}",
+    "GET /v1/admin/shipping/settings",
+    "PUT /v1/admin/shipping/settings",
     "GET /v1/admin/shipping/zones",
     "POST /v1/admin/shipping/zones",
     "DELETE /v1/admin/shipping/zones/{id}",

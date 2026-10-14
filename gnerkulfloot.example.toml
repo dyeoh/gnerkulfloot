@@ -84,7 +84,7 @@ default_name = "Tax"
 rounding = "half_up"           # or "half_even"
 
 [shipping]
-adapters = ["flat_rate"]       # zones and rates managed via /v1/admin/shipping
+adapters = ["flat_rate"]       # zones and rates managed via /v1/admin/shipping; add "easyparcel" for live courier prices
 
 # EasyParcel (Malaysia): an app from EasyParcel's Developer Hub. An admin then
 # connects the shop's sandbox or live account from the admin. See the README.

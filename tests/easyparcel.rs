@@ -1,5 +1,6 @@
-//! EasyParcel, end to end against a fake EasyParcel: connecting an account,
-//! keeping its login fresh, and the wallet.
+//! EasyParcel, end to end against a fake EasyParcel that serves answers
+//! recorded from the real sandbox: connecting an account, keeping its login
+//! fresh, the wallet, and live prices at checkout.
 
 mod common;
 
@@ -39,7 +40,26 @@ struct Books {
     refreshes: u32,
     /// When set, refreshing fails as if the refresh token were revoked.
     refuse_refresh: bool,
+    /// How the quotations endpoint behaves.
+    quotes: Quotes,
+    /// Quotation requests received, newest last.
+    quote_requests: Vec<Value>,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Quotes {
+    /// The recorded sandbox answer.
+    #[default]
+    Recorded,
+    /// HTTP 500.
+    Down,
+    /// Answers after 3 s.
+    Slow,
+    /// HTTP 200 with `"status_code": 400` inside, as EasyParcel does for some errors.
+    RefusedInside,
+}
+
+const QUOTATIONS: &str = include_str!("fixtures/easyparcel/quotations.json");
 
 /// A stand-in for EasyParcel's OAuth server and Open API. Refresh tokens
 /// rotate: an old one stops working, as EasyParcel may do.
@@ -59,6 +79,7 @@ impl FakeEasyParcel {
         let app = Router::new()
             .route("/oauth/token", post(token))
             .route("/open_api/2026-09/wallet", get(wallet))
+            .route("/open_api/2026-09/shipment/quotations", post(quotations))
             .with_state(fake.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         fake
@@ -73,6 +94,49 @@ impl FakeEasyParcel {
 
     fn refreshes(&self) -> u32 {
         self.books.lock().unwrap().refreshes
+    }
+
+    fn quote_requests(&self) -> Vec<Value> {
+        self.books.lock().unwrap().quote_requests.clone()
+    }
+
+    fn set_quotes(&self, mode: Quotes) {
+        self.books.lock().unwrap().quotes = mode;
+    }
+}
+
+fn authorized(fake: &FakeEasyParcel, headers: &HeaderMap) -> bool {
+    let b = fake.books.lock().unwrap();
+    headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()) == Some(format!("Bearer {}", b.access).as_str())
+}
+
+async fn quotations(
+    State(fake): State<FakeEasyParcel>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    if !authorized(&fake, &headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"status_code": 401, "message": "Invalid access token"})),
+        );
+    }
+    let mode = {
+        let mut b = fake.books.lock().unwrap();
+        b.quote_requests.push(body);
+        b.quotes
+    };
+    match mode {
+        Quotes::Recorded => (StatusCode::OK, Json(serde_json::from_str(QUOTATIONS).unwrap())),
+        Quotes::Down => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"message": "oops"}))),
+        Quotes::Slow => {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            (StatusCode::OK, Json(serde_json::from_str(QUOTATIONS).unwrap()))
+        }
+        Quotes::RefusedInside => (
+            StatusCode::OK,
+            Json(json!({"status_code": 400, "message": "Invalid postcode", "data": []})),
+        ),
     }
 }
 
@@ -416,4 +480,300 @@ async fn futures_join<T: Send + 'static>(tasks: impl Iterator<Item = tokio::task
         out.push(t.await.unwrap());
     }
     out
+}
+
+// --- Live prices at checkout -------------------------------------------------
+
+const KUCHING: &str = r#"{"name": "Flootshop", "phone": "+60 82-123 456", "address_1": "1 Jalan Padungan",
+    "city": "Kuching", "postcode": "93000", "subdivision": "MY-13", "country": "MY"}"#;
+
+struct Shop {
+    app: Router,
+    state: AppState,
+    admin: String,
+    sku: String,
+    fake: FakeEasyParcel,
+}
+
+/// A connected shop quoting with EasyParcel and flat rates, shipping from Kuching.
+async fn shop(db: PgPool, timeout_secs: u64) -> Shop {
+    let fake = FakeEasyParcel::start().await;
+    let mut config = config(&fake);
+    config.shipping.adapters = vec![
+        gnerkulfloot::config::ShippingAdapterKind::Easyparcel,
+        gnerkulfloot::config::ShippingAdapterKind::FlatRate,
+    ];
+    config.shipping.easyparcel.as_mut().unwrap().quote_timeout_secs = timeout_secs;
+    let state = AppState::new(db.clone(), config).unwrap();
+    let app = common::router_for(state.clone());
+    let admin = admin_token(&app, &db).await;
+    connect(&app, &admin, &fake).await;
+    let sku = common::sellable_sku(&app, &admin).await; // also a flat "Pos Laju" RM 8 for Malaysia
+    let s = Shop {
+        app,
+        state,
+        admin,
+        sku,
+        fake,
+    };
+    set(&s, json!({})).await;
+    s
+}
+
+/// Saves settings: Kuching origin, drop-off, 3 options, no markup, then `changes`.
+async fn set(s: &Shop, changes: Value) -> common::Res {
+    let mut body = json!({
+        "origin": serde_json::from_str::<Value>(KUCHING).unwrap(),
+        "parcel": {"length_cm": 20, "width_cm": 15, "height_cm": 10},
+        "service_method": "dropoff", "max_options": 3, "couriers": [],
+        "markup": {"percent_bp": 0, "fixed": {"amount": 0, "currency": "MYR"}, "round_up_to": {"amount": 0, "currency": "MYR"}},
+    });
+    for (k, v) in changes.as_object().unwrap() {
+        body[k] = v.clone();
+    }
+    send(&s.app, "PUT", "/v1/admin/shipping/settings", Some(&s.admin), Some(body)).await
+}
+
+async fn options(s: &Shop, state: &str, postcode: &str) -> Vec<(String, i64)> {
+    let res = send(
+        &s.app,
+        "POST",
+        "/v1/checkout/quote",
+        None,
+        Some(json!({
+            "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+            "destination": {"country": "MY", "state": state, "postcode": postcode},
+        })),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    res.json["shipping_options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| {
+            (
+                o["id"].as_str().unwrap().to_owned(),
+                o["price"]["amount"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn ids(options: &[(String, i64)]) -> Vec<&str> {
+    options.iter().map(|(id, _)| id.as_str()).collect()
+}
+
+#[sqlx::test]
+async fn checkout_offers_the_cheapest_couriers_next_to_flat_rates(db: PgPool) {
+    let s = shop(db, 5).await;
+    let got = options(&s, "Kuala Lumpur", "50450").await;
+    // Cheapest first across adapters; drop-off services only, three of them.
+    let flat = got.iter().find(|(id, _)| id.starts_with("flat_rate:")).unwrap().clone();
+    assert_eq!(flat.1, 800);
+    let ep: Vec<_> = got
+        .iter()
+        .filter(|(id, _)| id.starts_with("easyparcel:"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        ep,
+        vec![
+            ("easyparcel:EP-CS05R".into(), 1735),
+            ("easyparcel:EP-CS050".into(), 1798),
+            ("easyparcel:EP-CS093".into(), 2042)
+        ],
+        "City-Link, J&T, DHLeC drop-off"
+    );
+    assert!(got.windows(2).all(|w| w[0].1 <= w[1].1), "cheapest first: {got:?}");
+
+    let sent = s.fake.quote_requests();
+    assert_eq!(sent.len(), 1);
+    let shipment = &sent[0]["shipment"][0];
+    assert_eq!(
+        shipment["sender"],
+        json!({"postcode": "93000", "subdivision_code": "MY-13", "country": "MY"})
+    );
+    assert_eq!(
+        shipment["receiver"],
+        json!({"postcode": "50450", "subdivision_code": "MY-14", "country": "MY"})
+    );
+    assert_eq!(
+        (shipment["weight"].as_f64(), shipment["length"].as_i64()),
+        (Some(0.1), Some(20)),
+        "an empty basket ships as 100 g"
+    );
+
+    // The same route again comes from the cache.
+    options(&s, "Kuala Lumpur", "50450").await;
+    assert_eq!(s.fake.quote_requests().len(), 1);
+}
+
+#[sqlx::test]
+async fn settings_choose_services_couriers_and_markup(db: PgPool) {
+    let s = shop(db, 5).await;
+    let ep = |got: Vec<(String, i64)>| {
+        got.into_iter()
+            .filter(|(id, _)| id.starts_with("easyparcel:"))
+            .collect::<Vec<_>>()
+    };
+
+    // Pickup: Best Express collects; services needing several parcels are left out.
+    assert_eq!(
+        set(&s, json!({"service_method": "pickup", "max_options": 20}))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let pickup = ep(options(&s, "Kuala Lumpur", "50450").await);
+    assert_eq!(pickup[0], ("easyparcel:EP-CS05M".into(), 1512));
+    assert!(
+        !ids(&pickup).contains(&"easyparcel:EP-CS09C"),
+        "DHLeC pickup needs 3 parcels: {pickup:?}"
+    );
+
+    // Only J&T, +10% and RM 1, rounded up to the ringgit: 17.98 → 19.78 → 20.78 → 21.00.
+    let courier_id = serde_json::from_str::<Value>(QUOTATIONS).unwrap()["data"][0]["quotations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["courier"]["service_id"] == "EP-CS050")
+        .map(|q| q["courier"]["courier_id"].as_str().unwrap().to_owned())
+        .unwrap();
+    set(&s, json!({"couriers": [courier_id], "max_options": 1,
+        "markup": {"percent_bp": 1000, "fixed": {"amount": 100, "currency": "MYR"}, "round_up_to": {"amount": 100, "currency": "MYR"}}})).await;
+    assert_eq!(
+        ep(options(&s, "Kuala Lumpur", "50450").await),
+        vec![("easyparcel:EP-CS050".into(), 2100)]
+    );
+}
+
+#[sqlx::test]
+async fn placing_an_order_keeps_the_chosen_courier_and_price(db: PgPool) {
+    let s = shop(db, 5).await;
+    let res = send(&s.app, "POST", "/v1/orders", None, Some(json!({
+        "email": "siti@example.com", "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+        "shipping_option_id": "easyparcel:EP-CS050",
+        "shipping_address": {"name": "Siti", "line1": "1 Jalan Ampang", "city": "Kuala Lumpur", "state": "Kuala Lumpur",
+                             "postcode": "50450", "country": "MY", "phone": "+60 12-345 6789"},
+    }))).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    assert_eq!(res.json["order"]["shipping"]["id"], "easyparcel:EP-CS050");
+    assert_eq!(res.json["order"]["shipping"]["price"]["amount"], 1798);
+    assert_eq!(res.json["order"]["shipping"]["name"], "J&T Express");
+}
+
+#[sqlx::test]
+async fn no_easyparcel_options_when_it_cant_price(db: PgPool) {
+    let s = shop(db.clone(), 5).await;
+    let only_flat = |got: &[(String, i64)]| got.iter().all(|(id, _)| id.starts_with("flat_rate:")) && !got.is_empty();
+
+    assert!(only_flat(&options(&s, "Atlantis", "50450").await), "unknown state");
+    assert!(only_flat(&options(&s, "Kuala Lumpur", "5045").await), "bad postcode");
+
+    sqlx::query!("UPDATE shipping_settings SET origin_postcode = ''")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(
+        only_flat(&options(&s, "Kuala Lumpur", "50450").await),
+        "no ship-from address"
+    );
+    set(&s, json!({})).await;
+
+    send(&s.app, "DELETE", "/v1/admin/shipping/easyparcel", Some(&s.admin), None).await;
+    assert!(only_flat(&options(&s, "Selangor", "40000").await), "not connected");
+    assert!(s.fake.quote_requests().is_empty());
+}
+
+#[sqlx::test]
+async fn a_failing_or_slow_easyparcel_never_blocks_checkout(db: PgPool) {
+    let s = shop(db, 1).await;
+    for (mode, postcode) in [
+        (Quotes::Down, "50450"),
+        (Quotes::RefusedInside, "50460"),
+        (Quotes::Slow, "50470"),
+    ] {
+        s.fake.set_quotes(mode);
+        let started = std::time::Instant::now();
+        let got = options(&s, "Kuala Lumpur", postcode).await;
+        assert!(
+            got.len() == 1 && got[0].0.starts_with("flat_rate:"),
+            "{mode:?}: {got:?}"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(2500),
+            "{mode:?} waited too long"
+        );
+    }
+}
+
+#[sqlx::test]
+async fn settings_are_checked_and_staff_only(db: PgPool) {
+    let s = shop(db, 5).await;
+    for (change, why) in [
+        (
+            json!({"origin": {"name": "x", "phone": "x", "address_1": "x", "city": "x", "postcode": "93000", "subdivision": "MY-99", "country": "MY"}}),
+            "unknown state",
+        ),
+        (
+            json!({"origin": {"name": "x", "phone": "x", "address_1": "x", "city": "x", "postcode": "9300", "subdivision": "MY-13", "country": "MY"}}),
+            "short postcode",
+        ),
+        (
+            json!({"parcel": {"length_cm": 0, "width_cm": 15, "height_cm": 10}}),
+            "empty box",
+        ),
+        (json!({"max_options": 0}), "no options"),
+        (
+            json!({"markup": {"percent_bp": 0, "fixed": {"amount": 100, "currency": "SGD"}, "round_up_to": {"amount": 0, "currency": "MYR"}}}),
+            "other currency",
+        ),
+    ] {
+        assert_eq!(set(&s, change).await.status, StatusCode::BAD_REQUEST, "{why}");
+    }
+    let got = send(&s.app, "GET", "/v1/admin/shipping/settings", Some(&s.admin), None).await;
+    assert_eq!(got.json["origin"]["postcode"], "93000");
+
+    let customer = send(
+        &s.app,
+        "POST",
+        "/v1/auth/register",
+        None,
+        Some(json!({"email": "c@shop.test", "password": "a long enough password"})),
+    )
+    .await;
+    let customer = customer.json["token"].as_str().unwrap();
+    assert_eq!(
+        send(&s.app, "GET", "/v1/admin/shipping/settings", Some(customer), None)
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[sqlx::test]
+async fn compare_prints_flat_rates_against_couriers(db: PgPool) {
+    let s = shop(db, 5).await;
+    let places = vec![gnerkulfloot::shipping::compare::Place {
+        label: "Kuala Lumpur".into(),
+        postcode: "50450".into(),
+        state: "Kuala Lumpur".into(),
+    }];
+    let rows = gnerkulfloot::shipping::compare::compare(
+        &s.state.db,
+        s.state.easyparcel.as_ref().unwrap(),
+        &places,
+        &[1000, 3000],
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].flat.as_ref().unwrap().1.amount, 800);
+    assert_eq!(rows[0].courier.as_ref().unwrap().1.amount, 1735);
+    let table = gnerkulfloot::shipping::compare::render(&rows);
+    assert!(
+        table.contains("Kuala Lumpur") && table.contains("17.35") && table.contains("-9.35"),
+        "{table}"
+    );
 }

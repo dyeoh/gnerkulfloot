@@ -1,0 +1,3203 @@
+{
+ "status_code": 200,
+ "request_id": "1791952068291.c6b02d72-e041-49db-a57b-4848a66566fc",
+ "message": "2 requests success, 0 request error.",
+ "data": [
+  {
+   "status": "success",
+   "input": {
+    "sender": {
+     "postcode": "93000",
+     "subdivision_code": "MY-13",
+     "country": "MY"
+    },
+    "receiver": {
+     "postcode": "50450",
+     "subdivision_code": "MY-14",
+     "country": "MY"
+    },
+    "weight": 1,
+    "length": 20,
+    "width": 15,
+    "height": 10
+   },
+   "quotations": [
+    {
+     "courier": {
+      "service_id": "EP-CS05M",
+      "service_name": "Best Express (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0DF",
+      "courier_name": "Best Global Logistics Technology (Malaysia) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Best_Express.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"3\"}",
+      "cut_off_time": "11:50:00",
+      "volumetric_base": 6000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 15.12,
+      "shipment_price": 13.7,
+      "shipment_tax": 0.82,
+      "seller_payable_amount": 15.12,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS05R",
+      "service_name": "City-Link Express (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0D9",
+      "courier_name": "City-Link Express (M) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/citylink.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 17.35,
+      "shipment_price": 15.8,
+      "shipment_tax": 0.95,
+      "seller_payable_amount": 17.35,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS05Y",
+      "service_name": "City-Link Express (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0D9",
+      "courier_name": "City-Link Express (M) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/citylink.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 17.35,
+      "shipment_price": 15.8,
+      "shipment_tax": 0.95,
+      "seller_payable_amount": 17.35,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS093",
+      "service_name": "DHLeC (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0AW",
+      "courier_name": "DHL eCommerce",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/DHLeC.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "11:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 20.42,
+      "shipment_price": 18.7,
+      "shipment_tax": 1.12,
+      "seller_payable_amount": 20.42,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR6.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR6.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR6.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09C",
+      "service_name": "DHLeC (Pick Up with min 3 parcel(s)) (From Door to Door)",
+      "courier_id": "EP-CR0AW",
+      "courier_name": "DHL eCommerce",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/DHLeC.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "11:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Pick Up MOQ",
+        "value": "3"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 20.42,
+      "shipment_price": 18.7,
+      "shipment_tax": 1.12,
+      "seller_payable_amount": 20.42,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR6.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR6.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR6.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS050",
+      "service_name": "J&T Express (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0AL",
+      "courier_name": "J&T Express (Malaysia) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/J&T_Express.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "13:50:00",
+      "volumetric_base": 6000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 17.98,
+      "shipment_price": 16.4,
+      "shipment_tax": 0.98,
+      "seller_payable_amount": 17.98,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR1000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS098",
+      "service_name": "J&T Express (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0AL",
+      "courier_name": "J&T Express (Malaysia) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/J&T_Express.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "13:50:00",
+      "volumetric_base": 6000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 17.98,
+      "shipment_price": 16.4,
+      "shipment_tax": 0.98,
+      "seller_payable_amount": 17.98,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR1000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS094",
+      "service_name": "Pos MELPlus (Drop Off) (From Point to Door)",
+      "courier_id": "EP-CR0DW",
+      "courier_name": "Pos Malaysia Berhad (Melplus)",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/PosMalaysia.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"1\"}",
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 23.42,
+      "shipment_price": 21.53,
+      "shipment_tax": 1.29,
+      "seller_payable_amount": 23.42,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09E",
+      "service_name": "Pos MELPlus (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0DW",
+      "courier_name": "Pos Malaysia Berhad (Melplus)",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/PosMalaysia.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"1\"}",
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 23.42,
+      "shipment_price": 21.53,
+      "shipment_tax": 1.29,
+      "seller_payable_amount": 23.42,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09N",
+      "service_name": "Poslaju (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0AM",
+      "courier_name": "Poslaju National Courier",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Pos_Laju.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 23.42,
+      "shipment_price": 21.53,
+      "shipment_tax": 1.29,
+      "seller_payable_amount": 23.42,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09R",
+      "service_name": "Poslaju (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0AM",
+      "courier_name": "Poslaju National Courier",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Pos_Laju.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 23.42,
+      "shipment_price": 21.53,
+      "shipment_tax": 1.29,
+      "seller_payable_amount": 23.42,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09Z",
+      "service_name": "Skynet (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0AY",
+      "courier_name": "Skynet Express (M) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Skynet.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:00:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 24.66,
+      "shipment_price": 22.7,
+      "shipment_tax": 1.36,
+      "seller_payable_amount": 24.66,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS092",
+      "service_name": "Skynet (Pick Up with min 4 parcel(s)) (From Door to Door)",
+      "courier_id": "EP-CR0AY",
+      "courier_name": "Skynet Express (M) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Skynet.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:00:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Pick Up MOQ",
+        "value": "4"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 24.66,
+      "shipment_price": 22.7,
+      "shipment_tax": 1.36,
+      "seller_payable_amount": 24.66,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "input": {
+    "sender": {
+     "postcode": "93000",
+     "subdivision_code": "MY-13",
+     "country": "MY"
+    },
+    "receiver": {
+     "postcode": "93050",
+     "subdivision_code": "MY-13",
+     "country": "MY"
+    },
+    "weight": 1.5,
+    "length": 20,
+    "width": 15,
+    "height": 10
+   },
+   "quotations": [
+    {
+     "courier": {
+      "service_id": "EP-CS05M",
+      "service_name": "Best Express (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0DF",
+      "courier_name": "Best Global Logistics Technology (Malaysia) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Best_Express.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"3\"}",
+      "cut_off_time": "11:50:00",
+      "volumetric_base": 6000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 9.49,
+      "shipment_price": 8.39,
+      "shipment_tax": 0.5,
+      "seller_payable_amount": 9.49,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS05R",
+      "service_name": "City-Link Express (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0D9",
+      "courier_name": "City-Link Express (M) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/citylink.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 6.79,
+      "shipment_price": 5.84,
+      "shipment_tax": 0.35,
+      "seller_payable_amount": 6.79,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS05Y",
+      "service_name": "City-Link Express (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0D9",
+      "courier_name": "City-Link Express (M) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/citylink.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 6.79,
+      "shipment_price": 5.84,
+      "shipment_tax": 0.35,
+      "seller_payable_amount": 6.79,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS05N",
+      "service_name": "City-Link Express - Hamper (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0D9",
+      "courier_name": "City-Link Express (M) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/citylink.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 15.6,
+      "shipment_price": 14.15,
+      "shipment_tax": 0.85,
+      "seller_payable_amount": 15.6,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS093",
+      "service_name": "DHLeC (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0AW",
+      "courier_name": "DHL eCommerce",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/DHLeC.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"3\"}",
+      "cut_off_time": "11:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 11.84,
+      "shipment_price": 10.6,
+      "shipment_tax": 0.64,
+      "seller_payable_amount": 11.84,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR6.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR6.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR6.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09C",
+      "service_name": "DHLeC (Pick Up with min 3 parcel(s)) (From Door to Door)",
+      "courier_id": "EP-CR0AW",
+      "courier_name": "DHL eCommerce",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/DHLeC.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"3\"}",
+      "cut_off_time": "11:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Pick Up MOQ",
+        "value": "3"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 11.84,
+      "shipment_price": 10.6,
+      "shipment_tax": 0.64,
+      "seller_payable_amount": 11.84,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR6.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR6.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR6.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS050",
+      "service_name": "J&T Express (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0AL",
+      "courier_name": "J&T Express (Malaysia) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/J&T_Express.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"3\"}",
+      "cut_off_time": "13:50:00",
+      "volumetric_base": 6000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 6.64,
+      "shipment_price": 5.7,
+      "shipment_tax": 0.34,
+      "seller_payable_amount": 6.64,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR1000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS098",
+      "service_name": "J&T Express (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0AL",
+      "courier_name": "J&T Express (Malaysia) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/J&T_Express.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"3\"}",
+      "cut_off_time": "13:50:00",
+      "volumetric_base": 6000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 6.64,
+      "shipment_price": 5.7,
+      "shipment_tax": 0.34,
+      "seller_payable_amount": 6.64,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR1000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09V",
+      "service_name": "KEX Express (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0A4",
+      "courier_name": "KEX Express",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/KEX_Express.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "14:30:00",
+      "volumetric_base": 6000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 7.65,
+      "shipment_price": 6.79,
+      "shipment_tax": 0.41,
+      "seller_payable_amount": 7.65,
+      "total_features_price": 0.43,
+      "total_features_tax": 0.02,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS091",
+      "service_name": "KEX Express (Pick Up with min 3 parcel(s)) (From Door to Door)",
+      "courier_id": "EP-CR0A4",
+      "courier_name": "KEX Express",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/KEX_Express.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "14:30:00",
+      "volumetric_base": 6000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Pick Up MOQ",
+        "value": "3"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 7.65,
+      "shipment_price": 6.79,
+      "shipment_tax": 0.41,
+      "seller_payable_amount": 7.65,
+      "total_features_price": 0.43,
+      "total_features_tax": 0.02,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS094",
+      "service_name": "Pos MELPlus (Drop Off) (From Point to Door)",
+      "courier_id": "EP-CR0DW",
+      "courier_name": "Pos Malaysia Berhad (Melplus)",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/PosMalaysia.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"1\"}",
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 7.06,
+      "shipment_price": 6.09,
+      "shipment_tax": 0.37,
+      "seller_payable_amount": 7.06,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09E",
+      "service_name": "Pos MELPlus (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0DW",
+      "courier_name": "Pos Malaysia Berhad (Melplus)",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/PosMalaysia.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"1\"}",
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 7.06,
+      "shipment_price": 6.09,
+      "shipment_tax": 0.37,
+      "seller_payable_amount": 7.06,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09N",
+      "service_name": "Poslaju (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0AM",
+      "courier_name": "Poslaju National Courier",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Pos_Laju.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"3\"}",
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 7.39,
+      "shipment_price": 6.41,
+      "shipment_tax": 0.38,
+      "seller_payable_amount": 7.39,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09R",
+      "service_name": "Poslaju (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0AM",
+      "courier_name": "Poslaju National Courier",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Pos_Laju.jpg",
+      "delivery_duration": "{\"type\":\"days\",\"value\":\"3\"}",
+      "cut_off_time": "12:50:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Excellent"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 7.39,
+      "shipment_price": 6.41,
+      "shipment_tax": 0.38,
+      "seller_payable_amount": 7.39,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": true,
+        "min_cod_amount": "MYR7.50",
+        "max_cod_amount": "MYR2000.00",
+        "min_cod_charges": "MYR7.00",
+        "cod_charging_rate": "4.00%",
+        "charges_description": "4.00% of the parcel value or MYR7.00, whichever is higher"
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09Z",
+      "service_name": "Skynet (Drop-Off) (From Point to Door)",
+      "courier_id": "EP-CR0AY",
+      "courier_name": "Skynet Express (M) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Skynet.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:00:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Sender Drop Off to Point"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": false,
+      "is_dropoff": true
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 29.01,
+      "shipment_price": 26.8,
+      "shipment_tax": 1.61,
+      "seller_payable_amount": 29.01,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS092",
+      "service_name": "Skynet (Pick Up with min 4 parcel(s)) (From Door to Door)",
+      "courier_id": "EP-CR0AY",
+      "courier_name": "Skynet Express (M) Sdn. Bhd.",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/Skynet.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "12:00:00",
+      "volumetric_base": 5000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Pick Up MOQ",
+        "value": "4"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 29.01,
+      "shipment_price": 26.8,
+      "shipment_tax": 1.61,
+      "seller_payable_amount": 29.01,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    },
+    {
+     "courier": {
+      "service_id": "EP-CS09J",
+      "service_name": "UTS (Pick Up) (From Door to Door)",
+      "courier_id": "EP-CR0AQ",
+      "courier_name": "UTS Logistics Sdn Bhd",
+      "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/UTS.jpg",
+      "delivery_duration": null,
+      "cut_off_time": "11:30:00",
+      "volumetric_base": 6000,
+      "service_tag": [
+       {
+        "name": "Service Destinations",
+        "value": "Domestic"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Pick Up from Door"
+       },
+       {
+        "name": "Service Methods",
+        "value": "Deliver to Door"
+       },
+       {
+        "name": "Tracking Quality",
+        "value": "Regular"
+       },
+       {
+        "name": "Supported AWB",
+        "value": "AWB size: A4, A6"
+       }
+      ],
+      "is_pickup": true,
+      "is_dropoff": false
+     },
+     "pricing": {
+      "currency": "MYR",
+      "total_amount": 20.32,
+      "shipment_price": 18.6,
+      "shipment_tax": 1.12,
+      "seller_payable_amount": 20.32,
+      "total_features_price": 0.57,
+      "total_features_tax": 0.03,
+      "auto_apply_coupon": false,
+      "auto_apply_coupon_payment": true
+     },
+     "features": [
+      {
+       "ddp_charges": {
+        "available": false,
+        "mandatory": false,
+        "import_tax_charges": "",
+        "import_duty_charges": "",
+        "handling_charges": "",
+        "import_tax_charges_tax": "",
+        "import_duty_charges_tax": "",
+        "handling_charges_tax": ""
+       }
+      },
+      {
+       "cod": {
+        "available": false,
+        "min_cod_amount": "",
+        "max_cod_amount": "",
+        "min_cod_charges": "",
+        "cod_charging_rate": "",
+        "charges_description": ""
+       }
+      },
+      {
+       "awb_branding": {
+        "banner_price": 0.14,
+        "text_price": 0.09,
+        "banner_tax": 0.01,
+        "text_tax": 0.01
+       }
+      },
+      {
+       "sms_tracking": {
+        "sms_price": 0.19,
+        "custom_sms_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "sms_tax": 0.01,
+        "custom_sms_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "email_tracking": {
+        "email_price": 0.05,
+        "custom_email_price": 0.05,
+        "remove_ep_branding_price": 0.05,
+        "email_tax": 0,
+        "custom_email_tax": 0,
+        "remove_ep_branding_tax": 0
+       }
+      },
+      {
+       "whatsapp_tracking": {
+        "whatsapp_price": 0.19,
+        "whatsapp_tax": 0.01
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

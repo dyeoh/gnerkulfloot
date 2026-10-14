@@ -111,7 +111,7 @@ Each external service is picked with an `adapter` key in its section.
 | `[storage]` | `local`, `s3` (AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO, SeaweedFS…) | ✅ |
 | `[payments]` | `hitpay` (see [Payments](#payments)), or `none` (staff mark orders paid) | ✅ |
 | `[shipping]` | `adapters = ["flat_rate"]`: rates you manage yourself (see [Checkout](#checkout-and-orders)) | ✅ |
-| `[shipping.easyparcel]` | EasyParcel: connecting an account (see [EasyParcel](#easyparcel)); live quotes, booking and tracking are on the way | 🚧 |
+| `[shipping]` | `adapters = ["easyparcel"]`: live courier prices from EasyParcel (see [EasyParcel](#easyparcel)); booking and tracking are on the way | 🚧 |
 | `[auth.sign_in_with.<id>]` | `oidc` (Google, Microsoft, Keycloak…), `apple`, `github` (see [Sign in with…](#sign-in-with-google-apple-or-github)) | ✅ |
 | `[mail.transactional]` | `smtp` (Google Workspace, SES, Brevo…, see [Email](#email)), `log` (development) | ✅ |
 | `[mail.marketing]` | `smtp` | planned |
@@ -535,6 +535,40 @@ live: connect again with the live account.
 
 The login is refreshed automatically. If EasyParcel stops accepting it (revoked,
 or unused for too long), the status says so and an admin connects again.
+
+**3. Set the ship-from address and pricing** (staff):
+
+| Endpoint | What |
+|---|---|
+| `GET` / `PUT /v1/admin/shipping/settings` | `origin` (name, phone, address, `postcode`, `subdivision` such as `MY-13`, `country`), `parcel` (the box every basket is quoted in, cm), `service_method` (`dropoff` or `pickup`), `max_options` (how many couriers checkout shows), `couriers` (EasyParcel courier ids to offer; empty = all), `markup` (`percent_bp`, `fixed`, `round_up_to`) |
+
+Nothing is offered at checkout until the origin postcode and state are set.
+Shoppers pay the courier's price (which includes SST) × (1 + `percent_bp` /
+10000) + `fixed`, rounded up to a multiple of `round_up_to`; all zeros is the
+courier's price. The basket's weight is the sum of its SKUs' `weight_g`, at
+least 100 g, in the default box. Couriers charge the higher of actual and
+volumetric weight, so set a box that fits a typical order.
+
+**4. Offer live prices at checkout** by listing the adapter:
+
+```toml
+[shipping]
+adapters = ["easyparcel", "flat_rate"]   # or just ["easyparcel"]
+```
+
+Options look like `{"id": "easyparcel:EP-CS050", "name": "J&T Express (3 days)", "price": …}`,
+merged with the other adapters' options, cheapest first. EasyParcel prices
+only MYR orders within Malaysia. Answers are cached for five minutes per
+route. If EasyParcel is slow (`quote_timeout_secs`, 5 by default) or failing,
+checkout carries on with the other adapters' options. Leave `easyparcel` out
+of `adapters` to keep your own flat rates at checkout and only book through
+EasyParcel.
+
+**Compare before choosing.** `gnerkulfloot shipping compare` prints your
+cheapest flat rate next to the cheapest EasyParcel courier (and what checkout
+would charge after the markup) for major towns at 0.3–5 kg, from the
+ship-from address. `--weights 500,2000` and `--to 50450:Kuala Lumpur,88000:Sabah`
+change the grid. With Docker: `docker compose exec app gnerkulfloot shipping compare`.
 
 ### Buying (shoppers)
 
