@@ -110,8 +110,7 @@ Each external service is picked with an `adapter` key in its section.
 |---------|----------|--------|
 | `[storage]` | `local`, `s3` (AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO, SeaweedFS…) | ✅ |
 | `[payments]` | `hitpay` (see [Payments](#payments)), or `none` (staff mark orders paid) | ✅ |
-| `[shipping]` | `adapters = ["flat_rate"]`: rates you manage yourself (see [Checkout](#checkout-and-orders)) | ✅ |
-| `[shipping]` | `adapters = ["easyparcel"]`: live courier prices, booking with labels, and tracking through EasyParcel (see [EasyParcel](#easyparcel)) | ✅ |
+| shipping | Flat rates you manage yourself (always available) and `[shipping.easyparcel]`: live courier prices, booking with labels, and tracking (see [EasyParcel](#easyparcel)). Admins switch which ones checkout offers ([Shipping methods](#shipping-methods)). | ✅ |
 | `[auth.sign_in_with.<id>]` | `oidc` (Google, Microsoft, Keycloak…), `apple`, `github` (see [Sign in with…](#sign-in-with-google-apple-or-github)) | ✅ |
 | `[mail.transactional]` | `smtp` (Google Workspace, SES, Brevo…, see [Email](#email)), `log` (development) | ✅ |
 | `[mail.marketing]` | `smtp` | planned |
@@ -463,6 +462,20 @@ curl -X POST "localhost:8080/v1/admin/products/$PRODUCT_ID/images?alt=Front%20vi
 
 ## Checkout and orders
 
+### Shipping methods
+
+Admins choose how shoppers can get their orders, in the `methods` list of
+`GET` / `PUT /v1/admin/shipping/settings`:
+
+| Method | What checkout offers |
+|---|---|
+| `flat_rate` | your own rates by delivery area (below). On by default. |
+| `easyparcel` | live courier prices; needs `[shipping.easyparcel]` and a connected account (see [EasyParcel](#easyparcel)) |
+
+Several can be on at once; checkout merges their options, cheapest first. With
+none on, checkout has nothing to offer. (This used to be `[shipping] adapters`
+in the config file, which is now ignored with a warning.)
+
 ### Setting up shipping and tax (staff)
 
 Shipping uses **zones**: a zone is a set of regions (whole countries, or states
@@ -549,19 +562,15 @@ courier's price. The basket's weight is the sum of its SKUs' `weight_g`, at
 least 100 g, in the default box. Couriers charge the higher of actual and
 volumetric weight, so set a box that fits a typical order.
 
-**4. Offer live prices at checkout** by listing the adapter:
-
-```toml
-[shipping]
-adapters = ["easyparcel", "flat_rate"]   # or just ["easyparcel"]
-```
+**4. Offer live prices at checkout** by adding `easyparcel` to the shipping
+`methods` (see [Shipping methods](#shipping-methods)).
 
 Options look like `{"id": "easyparcel:EP-CS050", "name": "J&T Express (3 days)", "price": …}`,
 merged with the other adapters' options, cheapest first. EasyParcel prices
 only MYR orders within Malaysia. Answers are cached for five minutes per
 route. If EasyParcel is slow (`quote_timeout_secs`, 5 by default) or failing,
 checkout carries on with the other adapters' options. Leave `easyparcel` out
-of `adapters` to keep your own flat rates at checkout and only book through
+of `methods` to keep your own flat rates at checkout and only book through
 EasyParcel.
 
 **Compare before choosing.** `gnerkulfloot shipping compare` prints your

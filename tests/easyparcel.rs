@@ -686,16 +686,6 @@ async fn a_bad_token_key_stops_startup(db: PgPool) {
     let mut config = config(&fake);
     config.shipping.easyparcel.as_mut().unwrap().token_key = "too-short".into();
     assert!(AppState::new(db.clone(), config).is_err());
-
-    let mut listed = common::config();
-    listed
-        .shipping
-        .adapters
-        .push(gnerkulfloot::config::ShippingAdapterKind::Easyparcel);
-    assert!(
-        AppState::new(db, listed).is_err(),
-        "easyparcel listed without its section"
-    );
 }
 
 async fn futures_join<T: Send + 'static>(tasks: impl Iterator<Item = tokio::task::JoinHandle<T>>) -> Vec<T> {
@@ -720,14 +710,10 @@ struct Shop {
     log: gnerkulfloot::mail::Log,
 }
 
-/// A connected shop quoting with EasyParcel and flat rates, shipping from Kuching.
+/// A connected shop with EasyParcel and flat rates switched on, shipping from Kuching.
 async fn shop(db: PgPool, timeout_secs: u64) -> Shop {
     let fake = FakeEasyParcel::start().await;
     let mut config = config(&fake);
-    config.shipping.adapters = vec![
-        gnerkulfloot::config::ShippingAdapterKind::Easyparcel,
-        gnerkulfloot::config::ShippingAdapterKind::FlatRate,
-    ];
     config.shipping.easyparcel.as_mut().unwrap().quote_timeout_secs = timeout_secs;
     let mut state = AppState::new(db.clone(), config).unwrap();
     let log = gnerkulfloot::mail::Log::new("shop@shop.test".into());
@@ -748,9 +734,11 @@ async fn shop(db: PgPool, timeout_secs: u64) -> Shop {
     s
 }
 
-/// Saves settings: Kuching origin, drop-off, 3 options, no markup, then `changes`.
+/// Saves settings: flat rates and EasyParcel on, Kuching origin, drop-off, 3
+/// options, no markup, then `changes`.
 async fn set(s: &Shop, changes: Value) -> common::Res {
     let mut body = json!({
+        "methods": ["flat_rate", "easyparcel"],
         "origin": serde_json::from_str::<Value>(KUCHING).unwrap(),
         "parcel": {"length_cm": 20, "width_cm": 15, "height_cm": 10},
         "service_method": "dropoff", "max_options": 3, "couriers": [],
@@ -1498,4 +1486,64 @@ async fn a_lost_booking_answer_is_found_or_given_up_on(db: PgPool) {
     assert_eq!(status(other.id.clone()).await, "failed");
     s.fake.books.lock().unwrap().submits = Submits::Booked;
     assert_eq!(book(&s, &other.id, json!({})).await.status, StatusCode::CREATED);
+}
+
+// --- Switching methods -------------------------------------------------------
+
+#[sqlx::test]
+async fn admins_switch_methods_and_off_means_never_asked(db: PgPool) {
+    let s = shop(db, 5).await;
+    let adapters = |got: &[(String, i64)]| {
+        let mut a: Vec<String> = got
+            .iter()
+            .map(|(id, _)| id.split(':').next().unwrap().to_owned())
+            .collect();
+        a.dedup();
+        a.sort();
+        a
+    };
+    assert_eq!(
+        adapters(&options(&s, "Kuala Lumpur", "50450").await),
+        ["easyparcel", "flat_rate"]
+    );
+
+    assert_eq!(set(&s, json!({"methods": ["flat_rate"]})).await.status, StatusCode::OK);
+    assert_eq!(adapters(&options(&s, "Selangor", "40000").await), ["flat_rate"]);
+    assert_eq!(
+        s.fake.quote_requests().len(),
+        1,
+        "EasyParcel isn't asked while it's off"
+    );
+
+    assert_eq!(set(&s, json!({"methods": ["easyparcel"]})).await.status, StatusCode::OK);
+    assert_eq!(adapters(&options(&s, "Selangor", "40000").await), ["easyparcel"]);
+
+    // Nothing on: no way to get the order, so no options.
+    set(&s, json!({"methods": []})).await;
+    assert!(options(&s, "Kuala Lumpur", "50450").await.is_empty());
+    let saved = send(&s.app, "GET", "/v1/admin/shipping/settings", Some(&s.admin), None).await;
+    assert_eq!(saved.json["methods"], json!([]));
+}
+
+#[sqlx::test]
+async fn easyparcel_can_only_be_switched_on_where_it_is_set_up(db: PgPool) {
+    let app = common::router(db.clone(), common::config());
+    let admin = admin_token(&app, &db).await;
+    let settings = send(&app, "GET", "/v1/admin/shipping/settings", Some(&admin), None)
+        .await
+        .json;
+    assert_eq!(
+        settings["methods"],
+        json!(["flat_rate"]),
+        "flat rates by default, as before"
+    );
+    let mut on = settings.clone();
+    on["methods"] = json!(["flat_rate", "easyparcel"]);
+    let res = send(&app, "PUT", "/v1/admin/shipping/settings", Some(&admin), Some(on)).await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST);
+    assert!(
+        res.json["detail"].as_str().unwrap().contains("isn't set up"),
+        "{:?}",
+        res.json
+    );
 }

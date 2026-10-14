@@ -23,11 +23,9 @@ use sqlx::PgPool;
 
 pub use easyparcel::EasyParcel;
 pub use flat_rate::FlatRate;
+pub use settings::ShippingMethod;
 
-use crate::{
-    config::{ShippingAdapterKind, ShippingConfig},
-    money::Money,
-};
+use crate::{config::ShippingConfig, money::Money};
 
 /// Where a parcel is going, as much as rate lookup needs.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -97,46 +95,38 @@ pub trait ShippingAdapter: Send + Sync {
 pub struct Shipping {
     /// `None` unless `[shipping.easyparcel]` is configured.
     pub easyparcel: Option<Arc<EasyParcel>>,
-    /// The adapters that quote at checkout.
+    /// Every adapter this server can use; checkout asks the ones switched on.
     pub adapters: Vec<Arc<dyn ShippingAdapter>>,
 }
 
-/// Builds the EasyParcel integration when its section is configured, and the
-/// adapters that quote at checkout.
+/// Builds every adapter this server can use: flat rates always, EasyParcel
+/// when its section is configured. Which of them checkout asks is the
+/// `methods` shipping setting.
 ///
 /// # Errors
-/// Fails if `easyparcel` is listed without its section, or its `token_key` is bad.
+/// Fails if EasyParcel's `token_key` is bad.
 pub fn from_config(cfg: &ShippingConfig, db: &PgPool, public_url: Option<&str>) -> anyhow::Result<Shipping> {
     let easyparcel = cfg
         .easyparcel
         .clone()
         .map(|c| EasyParcel::new(db.clone(), c, public_url).map(Arc::new))
         .transpose()?;
-    let adapters =
-        cfg.adapters
-            .iter()
-            .map(|kind| match kind {
-                ShippingAdapterKind::FlatRate => Ok(Arc::new(FlatRate::new(db.clone())) as Arc<dyn ShippingAdapter>),
-                ShippingAdapterKind::Easyparcel => easyparcel
-                    .clone()
-                    .map(|ep| ep as Arc<dyn ShippingAdapter>)
-                    .ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "shipping.adapters lists easyparcel, but there's no [shipping.easyparcel] section"
-                        )
-                    }),
-            })
-            .collect::<anyhow::Result<_>>()?;
+    let mut adapters: Vec<Arc<dyn ShippingAdapter>> = vec![Arc::new(FlatRate::new(db.clone()))];
+    if let Some(ep) = &easyparcel {
+        adapters.push(ep.clone());
+    }
     Ok(Shipping { easyparcel, adapters })
 }
 
-/// Asks every adapter for options and merges them, cheapest first.
+/// Asks the adapters for the switched-on `methods` and merges their options,
+/// cheapest first.
 pub async fn quote_all(
     adapters: &[Arc<dyn ShippingAdapter>],
+    methods: &[ShippingMethod],
     req: &ShipmentRequest,
 ) -> Result<Vec<ShippingOption>, ShippingError> {
     let mut options = Vec::new();
-    for adapter in adapters {
+    for adapter in adapters.iter().filter(|a| methods.iter().any(|m| m.id() == a.id())) {
         options.extend(adapter.quote(req).await?);
     }
     options.sort_by(|a, b| a.price.amount.cmp(&b.price.amount).then_with(|| a.name.cmp(&b.name)));

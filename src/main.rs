@@ -86,6 +86,11 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let config = Config::load(&cli.config).context("loading config")?;
     init_tracing(config.server.log_format);
+    if config.shipping.adapters.is_some() {
+        tracing::warn!(
+            "shipping.adapters is no longer used: switch shipping methods on and off in the admin (/v1/admin/shipping/settings)"
+        );
+    }
 
     match cli.command.unwrap_or(Command::Serve { no_worker: false }) {
         Command::Serve { no_worker } => serve(config, !no_worker).await,

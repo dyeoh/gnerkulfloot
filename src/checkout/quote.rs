@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{CheckoutError, Pricing};
 use crate::{
     money::Money,
-    shipping::{self, Destination, ShipmentRequest, ShippingOption},
+    shipping::{self, Destination, ShipmentRequest, ShippingOption, settings},
     tax::{self, TaxRate},
 };
 
@@ -167,7 +167,8 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
         weight_g,
         subtotal,
     };
-    let shipping_options = shipping::quote_all(pricing.shipping, &shipment).await?;
+    let methods = settings::load(&mut *db.acquire().await?).await?.methods;
+    let shipping_options = shipping::quote_all(pricing.shipping, &methods, &shipment).await?;
     let shipping = match &req.shipping_option_id {
         Some(id) => Some(
             shipping_options

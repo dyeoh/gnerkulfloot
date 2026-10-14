@@ -80,7 +80,10 @@ async fn update_shipping_settings(
     _: StaffUser,
     Json(body): Json<ShippingSettings>,
 ) -> Result<Json<ShippingSettings>, AppError> {
-    Ok(Json(settings::save(&mut *state.db.acquire().await?, body).await?))
+    let available = state.easyparcel.is_some();
+    Ok(Json(
+        settings::save(&mut *state.db.acquire().await?, body, available).await?,
+    ))
 }
 
 /// List shipping zones

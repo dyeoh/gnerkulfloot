@@ -82,8 +82,11 @@ Two deliberate exceptions:
   `MemoryRateLimiter`/`RedisRateLimiter` and `RedisLock`/`PgAdvisoryLock`.
 
 Config picks the adapter with an `adapter` key, e.g. `[storage] adapter = "s3"`.
-Where several adapters can be active at once (shipping: checkout merges their
-options), the key is a list: `[shipping] adapters = ["flat_rate", "easyparcel"]`.
+Shipping is the exception, because several adapters are active at once
+(checkout merges their options) and the shop owner chooses which: config only
+makes an adapter available (e.g. `[shipping.easyparcel]` with its credentials),
+and the `methods` shipping setting, switched in the admin, says which ones
+checkout asks.
 **To add an adapter:**
 
 1. write a struct implementing the trait, in its own file next to the trait;

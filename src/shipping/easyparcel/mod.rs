@@ -5,8 +5,8 @@
 //! connects the shop's EasyParcel account once (see [`account`]), and we keep
 //! its tokens, encrypted, in the database. Whether that's a sandbox or a live
 //! account is decided by which one they log in with. The section in config
-//! switches the integration on; listing `easyparcel` in `shipping.adapters`
-//! also shows its prices at checkout.
+//! makes the integration available; admins switch its prices at checkout on
+//! with the `easyparcel` shipping method.
 
 pub mod account;
 pub mod booking;

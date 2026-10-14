@@ -370,32 +370,18 @@ impl Default for TaxConfig {
     }
 }
 
-/// Which shipping adapters offer rates at checkout. Their options are merged.
+/// What the server can ship with. Which methods checkout actually offers is
+/// a shipping setting admins switch (`/v1/admin/shipping/settings`).
 /// Not `Debug`: `easyparcel` holds secrets.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ShippingConfig {
-    pub adapters: Vec<ShippingAdapterKind>,
-    /// Required when `adapters` includes `easyparcel`.
+    /// Makes EasyParcel available for admins to switch on.
     pub easyparcel: Option<EasyParcelConfig>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ShippingAdapterKind {
-    /// Zones and rates managed through the admin API.
-    FlatRate,
-    /// Live courier prices, booking and tracking through EasyParcel.
-    Easyparcel,
-}
-
-impl Default for ShippingConfig {
-    fn default() -> Self {
-        Self {
-            adapters: vec![ShippingAdapterKind::FlatRate],
-            easyparcel: None,
-        }
-    }
+    /// No longer used: methods are switched in the admin. Read only so startup
+    /// can say so.
+    #[serde(skip_serializing)]
+    pub adapters: Option<Vec<String>>,
 }
 
 /// An app registered in EasyParcel's Developer Hub. Which EasyParcel account
