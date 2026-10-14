@@ -1,8 +1,49 @@
 {
  "status_code": 200,
- "request_id": "1791952070055.2d6e0402-fb0f-472b-97f2-28f04ac17640",
+ "request_id": "1791953059707.d342f77e-0246-431c-a4a8-f0a17568d738",
  "message": "success",
- "data": [],
+ "data": [
+  {
+   "shipment_number": "ES-2610-KAKWV",
+   "awb_number": "EPSAMPLE17919530427797680350",
+   "awb_url": "https://app.easyparcel.com/portal/v2/public/label/ES-2610-KAKWV/7419572?format=A4",
+   "tracking_url": "https://app.easyparcel.com/tools/easytrack/details?courier=J%26T%20Express&awb=EPSAMPLE17919530427797680350",
+   "shipment_status_code": 5,
+   "shipment_status": "Delivered",
+   "coll_date": "2026-10-13 16:00:00",
+   "courier": {
+    "service_type": "J&T Express (Drop-Off) (From Point to Door)",
+    "courier_id": "EP-CR0AL",
+    "service_id": "EP-CS050",
+    "courier_name": "J&T Express (Malaysia) Sdn. Bhd.",
+    "courier_short_name": "J&T Express",
+    "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/"
+   },
+   "sender_details": {
+    "name": "Flootshop",
+    "email": null,
+    "contact": "6082123456",
+    "alternative_contact": 0,
+    "address1": "1 Jalan Padungan",
+    "subdivision_code": "MY-13",
+    "postal_code": "93000",
+    "country": "MY"
+   },
+   "receiver_details": {
+    "name": "Siti Aminah",
+    "email": null,
+    "contact": "60123456789",
+    "alternative_contact": 0,
+    "subdivision_code": "MY-13",
+    "postal_code": "93350",
+    "country": "MY"
+   },
+   "pricing": {
+    "currency_code": "MYR",
+    "price": 5.7
+   }
+  }
+ ],
  "pagination": {
   "next_page_token": null,
   "next_shipment_number": null,

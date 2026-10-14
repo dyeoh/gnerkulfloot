@@ -1,6 +1,87 @@
 {
- "status_code": 400,
- "request_id": "1791952071300.6381f23a-94e0-4fae-8b43-e1e2dec36de2",
- "message": "No Order with shipment_number NOTREAL123 found from this account",
- "data": []
+ "status_code": 200,
+ "request_id": "1791953058209.69b9cc53-d9f0-4827-884e-f01daeda77f2",
+ "message": "success",
+ "data": [
+  {
+   "shipment_number": "ES-2610-KAKWV",
+   "order_number": "EI-2610-VF9YP",
+   "shipment_details": {
+    "weight": 1,
+    "height": 10,
+    "length": 20,
+    "width": 15,
+    "shipment_status_code": 7,
+    "shipment_status": "Schedule In Arrangement",
+    "parcels_value": "169",
+    "awb_number": "EPSAMPLE17919530427797680350",
+    "awb_url": "https://app.easyparcel.com/portal/v2/public/label/ES-2610-KAKWV/7419572?format=A4",
+    "tracking_url": "https://app.easyparcel.com/tools/easytrack/details?courier=J%26T%20Express&awb=EPSAMPLE17919530427797680350",
+    "coll_date": "2026-10-13 16:00:00",
+    "reference": "gnk-test-1"
+   },
+   "parcel_content": [
+    {
+     "content": "Kemeja Batik Lelaki (XL)",
+     "weight": "1.00000",
+     "height": 10,
+     "length": 20,
+     "width": 15,
+     "value": 169,
+     "currency_code": "MYR"
+    }
+   ],
+   "courier": {
+    "courier_name": "J&T Express (Malaysia) Sdn. Bhd.",
+    "service_id": "EP-CS050",
+    "courier_id": "EP-CR0AL",
+    "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/",
+    "service_types": "J&T Express (Drop-Off) (From Point to Door)"
+   },
+   "sender": {
+    "name": "Flootshop",
+    "company_name": null,
+    "email": null,
+    "contact": "6082123456",
+    "alternative_contact": null,
+    "subdivision_code": "MY-13",
+    "postal_code": "93000",
+    "country": "MY",
+    "address1": "1 Jalan Padungan",
+    "address2": null,
+    "city": "Kuching"
+   },
+   "receiver": {
+    "name": "Siti Aminah",
+    "company_name": null,
+    "email": null,
+    "contact": "60123456789",
+    "alternative_contact": null,
+    "subdivision_code": "MY-13",
+    "postal_code": "93350",
+    "country": "MY",
+    "address1": "2 Jalan Song",
+    "address2": null,
+    "city": "Kuching"
+   },
+   "pricing": {
+    "currency_code": "MYR",
+    "total_price": "6.04",
+    "shipment_price": "5.70",
+    "tax_price": "0.34",
+    "sms_notification": null,
+    "email_notification": null,
+    "whatsapp_notification": null,
+    "awb_branding": null,
+    "easytrack_branding": null,
+    "insurance": {
+     "basic": "0.00",
+     "insure_plus": "0.00"
+    },
+    "ddp": null,
+    "byoc_charges": null,
+    "byoc_charges_tax": null
+   }
+  }
+ ]
 }

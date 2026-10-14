@@ -579,11 +579,11 @@ async fn checkout_offers_the_cheapest_couriers_next_to_flat_rates(db: PgPool) {
     assert_eq!(
         ep,
         vec![
-            ("easyparcel:EP-CS05R".into(), 1735),
-            ("easyparcel:EP-CS050".into(), 1798),
-            ("easyparcel:EP-CS093".into(), 2042)
+            ("easyparcel:EP-CS05R".into(), 1675),
+            ("easyparcel:EP-CS050".into(), 1738),
+            ("easyparcel:EP-CS093".into(), 1982)
         ],
-        "City-Link, J&T, DHLeC drop-off"
+        "City-Link, J&T, DHLeC drop-off, at shipping + SST"
     );
     assert!(got.windows(2).all(|w| w[0].1 <= w[1].1), "cheapest first: {got:?}");
 
@@ -626,13 +626,13 @@ async fn settings_choose_services_couriers_and_markup(db: PgPool) {
         StatusCode::OK
     );
     let pickup = ep(options(&s, "Kuala Lumpur", "50450").await);
-    assert_eq!(pickup[0], ("easyparcel:EP-CS05M".into(), 1512));
+    assert_eq!(pickup[0], ("easyparcel:EP-CS05M".into(), 1452));
     assert!(
         !ids(&pickup).contains(&"easyparcel:EP-CS09C"),
         "DHLeC pickup needs 3 parcels: {pickup:?}"
     );
 
-    // Only J&T, +10% and RM 1, rounded up to the ringgit: 17.98 → 19.78 → 20.78 → 21.00.
+    // Only J&T, +10% and RM 1, rounded up to the ringgit: 17.38 → 19.12 → 20.12 → 21.00.
     let courier_id = serde_json::from_str::<Value>(QUOTATIONS).unwrap()["data"][0]["quotations"]
         .as_array()
         .unwrap()
@@ -659,7 +659,7 @@ async fn placing_an_order_keeps_the_chosen_courier_and_price(db: PgPool) {
     }))).await;
     assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
     assert_eq!(res.json["order"]["shipping"]["id"], "easyparcel:EP-CS050");
-    assert_eq!(res.json["order"]["shipping"]["price"]["amount"], 1798);
+    assert_eq!(res.json["order"]["shipping"]["price"]["amount"], 1738);
     assert_eq!(res.json["order"]["shipping"]["name"], "J&T Express");
 }
 
@@ -770,10 +770,10 @@ async fn compare_prints_flat_rates_against_couriers(db: PgPool) {
     .unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].flat.as_ref().unwrap().1.amount, 800);
-    assert_eq!(rows[0].courier.as_ref().unwrap().1.amount, 1735);
+    assert_eq!(rows[0].courier.as_ref().unwrap().1.amount, 1675);
     let table = gnerkulfloot::shipping::compare::render(&rows);
     assert!(
-        table.contains("Kuala Lumpur") && table.contains("17.35") && table.contains("-9.35"),
+        table.contains("Kuala Lumpur") && table.contains("16.75") && table.contains("-8.75"),
         "{table}"
     );
 }

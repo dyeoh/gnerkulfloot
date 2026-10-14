@@ -284,12 +284,7 @@ impl EasyParcel {
             .map(|b| {
                 let currency = Currency::from_code(&b.currency)
                     .ok_or_else(|| EasyParcelError::Unavailable(format!("unknown currency {}", b.currency)))?;
-                // The balance is a JSON number; parse its text, never a float.
-                let text = match &b.balance {
-                    Value::String(s) => s.clone(),
-                    other => other.to_string(),
-                };
-                Money::parse_decimal(&text, currency).map_err(|e| EasyParcelError::Unavailable(e.to_string()))
+                super::quote::amount(&b.balance, currency)
             })
             .collect()
     }

@@ -1,13 +1,25 @@
 {
  "status_code": 200,
- "request_id": "1791952070783.f2c431ae-ca6c-4c2d-bbcb-94c1932ec50d",
- "message": "0 requests success, 1 request error.",
+ "request_id": "1791953058964.848dd5a5-9aa2-466f-92a9-60f38bede64f",
+ "message": "1 requests success, 0 request error.",
  "data": {
   "results": [
    {
-    "awb_number": "NOTAREALAWB123",
-    "status": "not_found",
-    "message": "AWB number not found"
+    "status": "success",
+    "awb_number": "EPSAMPLE17919530427797680350",
+    "shipment_number": "ES-2610-KAKWV",
+    "order_number": "EI-2610-VF9YP",
+    "latest_shipment_status_code": 7,
+    "latest_tracking_status": "Schedule In Arrangement",
+    "latest_event_date": "2026-10-14T04:44:02.786Z",
+    "status_log": [
+     {
+      "event_date": "2026-10-14T04:44:02.786Z",
+      "shipment_status_code": 7,
+      "tracking_status": "Schedule In Arrangement",
+      "location": null
+     }
+    ]
    }
   ]
  }

@@ -59,21 +59,38 @@ pub struct Courier {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Pricing {
     pub currency: String,
-    /// What the wallet is charged: shipping, SST and default extras.
+    /// Shipping, SST and EasyParcel's optional extras (SMS and email tracking…).
     pub total_amount: Value,
+    /// Shipping alone, and its SST: what a booking without extras is charged.
+    #[serde(default)]
+    pub shipment_price: Option<Value>,
+    #[serde(default)]
+    pub shipment_tax: Option<Value>,
+}
+
+/// A JSON amount as `Money`, from its text, never through a float.
+pub(super) fn amount(value: &Value, currency: Currency) -> Result<Money, EasyParcelError> {
+    let text = match value {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    Money::parse_decimal(&text, currency).map_err(|e| EasyParcelError::Unavailable(e.to_string()))
 }
 
 impl Quotation {
     /// What EasyParcel charges for it.
+    ///
+    /// We book without EasyParcel's extras (the shop sends its own emails), so
+    /// that's shipping plus SST, not `total_amount`.
     pub fn price(&self) -> Result<Money, EasyParcelError> {
         let currency = Currency::from_code(&self.pricing.currency)
             .ok_or_else(|| EasyParcelError::Unavailable(format!("unknown currency {}", self.pricing.currency)))?;
-        // A JSON number; parse its text, never a float.
-        let text = match &self.pricing.total_amount {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        };
-        Money::parse_decimal(&text, currency).map_err(|e| EasyParcelError::Unavailable(e.to_string()))
+        match (&self.pricing.shipment_price, &self.pricing.shipment_tax) {
+            (Some(price), Some(tax)) => amount(price, currency)?
+                .checked_add(amount(tax, currency)?)
+                .map_err(|e| EasyParcelError::Unavailable(e.to_string())),
+            _ => amount(&self.pricing.total_amount, currency),
+        }
     }
 
     /// A name for shoppers: "J&T Express (3 days)".
@@ -273,7 +290,7 @@ mod tests {
         serde_json::from_value(json!({
             "courier": {"service_id": "EP-1", "service_name": service_name, "courier_id": "EP-CR1",
                         "courier_name": "Co", "delivery_duration": duration, "is_pickup": true, "is_dropoff": false},
-            "pricing": {"currency": "MYR", "total_amount": 17.35},
+            "pricing": {"currency": "MYR", "total_amount": 17.35, "shipment_price": 15.8, "shipment_tax": 0.95},
         }))
         .unwrap()
     }
@@ -285,7 +302,11 @@ mod tests {
             r#"{"type":"days","value":"3"}"#,
         );
         assert_eq!(q.display_name(), "J&T Express (3 days)");
-        assert_eq!(q.price().unwrap(), Money::new(1735, Currency::MYR));
+        assert_eq!(
+            q.price().unwrap(),
+            Money::new(1675, Currency::MYR),
+            "shipping + SST, no extras"
+        );
         assert_eq!(quotation("Pos MELPlus (Pick Up)", "").display_name(), "Pos MELPlus");
         assert!(quotation("DHLeC (Pick Up with min 3 parcel(s)) (From Door to Door)", "").needs_several_parcels());
     }
