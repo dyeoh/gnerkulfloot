@@ -53,7 +53,6 @@ struct EasyParcelStatus {
     /// `null` until an admin connects an account.
     connection: Option<Connection>,
     /// Wallet credit, when connected and EasyParcel answers. Bookings are paid from it.
-    #[schema(value_type = Option<Vec<Object>>)]
     wallet: Option<Vec<Money>>,
     /// What went wrong asking EasyParcel, e.g. the login expired and needs reconnecting.
     problem: Option<String>,
