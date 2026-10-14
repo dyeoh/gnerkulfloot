@@ -246,7 +246,7 @@ async fn shipment_quotes(
 /// person booking at once) gets `already_booked` instead of a second charge.
 /// Send an `Idempotency-Key` to retry safely after a timeout.
 ///
-/// Errors (`code`): `not_paid`, `already_booked`, `service_required`,
+/// Errors (`code`): `not_paid`, `already_booked`, `not_shippable` (a pickup order), `service_required`,
 /// `origin_incomplete`, `invalid_collection_date`, `insufficient_balance`,
 /// `easyparcel_rejected` (EasyParcel's reason in `detail`),
 /// `booking_unconfirmed` (EasyParcel's answer was lost; it's being checked, don't
@@ -266,7 +266,7 @@ async fn shipment_quotes(
         (status = 401, response = Unauthorized),
         (status = 403, response = Forbidden),
         (status = 404, response = NotFound),
-        (status = 409, description = "`not_paid`, `already_booked`, `origin_incomplete`, `insufficient_balance`, `easyparcel_not_configured` or `easyparcel_not_connected`",
+        (status = 409, description = "`not_paid`, `already_booked`, `not_shippable`, `origin_incomplete`, `insufficient_balance`, `easyparcel_not_configured` or `easyparcel_not_connected`",
             body = Problem, content_type = "application/problem+json"),
         (status = 502, description = "`easyparcel_rejected`, `easyparcel_unavailable` or `booking_unconfirmed`",
             body = Problem, content_type = "application/problem+json"),

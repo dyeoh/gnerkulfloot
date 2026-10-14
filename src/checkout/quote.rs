@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{CheckoutError, Pricing};
 use crate::{
     money::Money,
-    shipping::{self, Destination, ShipmentRequest, ShippingOption, settings},
+    shipping::{self, Destination, ShipmentRequest, ShippingMethod, ShippingOption, pickup, settings},
     tax::{self, TaxRate},
 };
 
@@ -27,8 +27,12 @@ pub struct QuoteRequest {
     #[schema(value_type = Option<String>, example = "MYR")]
     pub currency: Option<Currency>,
     pub lines: Vec<LineInput>,
-    pub destination: Destination,
+    /// Where it's going. Leave it out (before the shopper has typed an
+    /// address) to see only pickup, if the shop offers it.
+    #[serde(default)]
+    pub destination: Option<Destination>,
     /// Picks a shipping option from a previous quote; the cheapest otherwise.
+    /// Picking up (`pickup:shop`) taxes the order where it's collected.
     pub shipping_option_id: Option<String>,
 }
 
@@ -114,7 +118,29 @@ pub(crate) fn merge_lines(
 pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Result<Quote, CheckoutError> {
     let currency = req.currency.unwrap_or(pricing.shop.default_currency);
     let lines = merge_lines(&req.lines, pricing.checkout.max_lines, pricing.checkout.max_quantity)?;
-    let destination = req.destination.normalized().map_err(CheckoutError::InvalidInput)?;
+    let destination = req
+        .destination
+        .as_ref()
+        .map(|d| d.normalized().map_err(CheckoutError::InvalidInput))
+        .transpose()?;
+    let settings = settings::load(&mut *db.acquire().await?).await?;
+    let pickup = settings.pickup.destination();
+    // Collected orders are taxed where they're sold, not where the shopper lives.
+    let tax_destination = match &destination {
+        Some(d) if req.shipping_option_id.as_deref() != Some(pickup::OPTION_ID) => d.clone(),
+        _ => pickup.clone(),
+    };
+    // Without an address only pickup can be offered.
+    let methods: Vec<ShippingMethod> = match destination {
+        Some(_) => settings.methods.clone(),
+        None => settings
+            .methods
+            .iter()
+            .copied()
+            .filter(|m| *m == ShippingMethod::Pickup)
+            .collect(),
+    };
+    let destination = destination.unwrap_or(pickup);
 
     let ids: Vec<Uuid> = lines.iter().map(|l| l.sku_id).collect();
     let rows = sqlx::query!(
@@ -131,7 +157,7 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     .await?;
     let by_id: HashMap<Uuid, _> = rows.into_iter().map(|r| (r.id, r)).collect();
 
-    let rate = tax::resolve(db, pricing.tax, &destination).await?;
+    let rate = tax::resolve(db, pricing.tax, &tax_destination).await?;
     let inclusive = pricing.tax.prices_include_tax;
 
     let mut quote_lines = Vec::with_capacity(lines.len());
@@ -167,7 +193,6 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
         weight_g,
         subtotal,
     };
-    let methods = settings::load(&mut *db.acquire().await?).await?.methods;
     let shipping_options = shipping::quote_all(pricing.shipping, &methods, &shipment).await?;
     let shipping = match &req.shipping_option_id {
         Some(id) => Some(

@@ -471,10 +471,20 @@ Admins choose how shoppers can get their orders, in the `methods` list of
 |---|---|
 | `flat_rate` | your own rates by delivery area (below). On by default. |
 | `easyparcel` | live courier prices; needs `[shipping.easyparcel]` and a connected account (see [EasyParcel](#easyparcel)) |
+| `pickup` | "Pick up at {name}", free, at the `pickup` point in the same settings (name, address, `state`, postcode, country, `hours`). Can't be switched on until the point has an address. |
 
 Several can be on at once; checkout merges their options, cheapest first. With
 none on, checkout has nothing to offer. (This used to be `[shipping] adapters`
 in the config file, which is now ignored with a warning.)
+
+**Pickup orders need no address.** A quote without `destination` offers only
+pickup, so a storefront can show "Pick up" before the shopper types an
+address. An order with `"shipping_option_id": "pickup:shop"` only needs
+`shipping_address.name` and `phone`. Its option carries `details` (where and
+when to collect), snapshotted with the order, and it's taxed by the pickup
+point's address rather than the shopper's. Staff mark it collected with
+`POST /v1/admin/orders/{id}/fulfil`; it can't be booked with a courier
+(`not_shippable`).
 
 ### Setting up shipping and tax (staff)
 

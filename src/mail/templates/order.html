@@ -7,7 +7,7 @@
     <p>Your order <strong>#{{ number }}</strong> is on its way with <strong>{{ courier }}</strong>.{% if tracking_number %} Tracking number: <strong>{{ tracking_number }}</strong>.{% endif %}</p>
     {% if tracking_url %}<p><a href="{{ tracking_url }}">Track your parcel</a></p>{% endif %}
     {% elif paid %}
-    <p>We've received your payment of <strong>{{ total }}</strong> for order <strong>#{{ number }}</strong>. Thank you! We're getting it ready and will let you know when it ships.</p>
+    <p>We've received your payment of <strong>{{ total }}</strong> for order <strong>#{{ number }}</strong>. Thank you! {% if pickup %}We're getting it ready. Bring your order number when you come to collect it.{% else %}We're getting it ready and will let you know when it ships.{% endif %}</p>
     {% else %}
     <p>Thanks for your order! Here's what we received for order <strong>#{{ number }}</strong>.</p>
     {% endif %}
@@ -23,8 +23,12 @@
       <tr><td style="padding:6px 0">{{ tax_name }}{% if tax_included %} (included){% endif %}</td><td style="padding:6px 0;text-align:right">{{ tax }}</td></tr>
       <tr><td style="padding:6px 0"><strong>Total</strong></td><td style="padding:6px 0;text-align:right"><strong>{{ total }}</strong></td></tr>
     </table>
+    {% if pickup %}
+    <p><strong>Pick up at {{ pickup_name }}:</strong><br>{{ pickup_details }}</p>
+    {% else %}
     <p style="white-space:pre-line"><strong>Shipping to:</strong>
 {{ address }}</p>
+    {% endif %}
     {% if awaiting_payment %}
     <p>We'll hold your items for {{ pay_within }} while we wait for your payment, and email you again as soon as it's confirmed.</p>
     {% endif %}

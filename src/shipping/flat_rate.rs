@@ -61,6 +61,7 @@ impl ShippingAdapter for FlatRate {
                     adapter: self.id().into(),
                     name: r.name,
                     price: Money::new(if free { 0 } else { r.price_amount }, req.currency),
+                    details: None,
                 }
             })
             .collect())

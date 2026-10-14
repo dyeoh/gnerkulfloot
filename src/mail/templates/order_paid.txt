@@ -1,13 +1,18 @@
 Hi {{ name }},
 
 We've received your payment of {{ total }} for order #{{ number }}. Thank you!
-We're getting it ready and will let you know when it ships.
+{% if pickup %}We're getting it ready. Bring your order number when you come to collect it.{% else %}We're getting it ready and will let you know when it ships.{% endif %}
 {% for line in lines %}
   {{ line.quantity }} × {{ line.name }}
 {%- endfor %}
 
+{% if pickup -%}
+Pick up at {{ pickup_name }}:
+{{ pickup_details }}
+{%- else -%}
 Shipping to:
 {{ address }}
+{%- endif %}
 
 If you have any questions, just reply to this email.
 

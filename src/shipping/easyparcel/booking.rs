@@ -66,6 +66,8 @@ pub enum BookingError {
     AlreadyBooked,
     #[error("there's no shipment to cancel")]
     NoShipment,
+    #[error("this order is being picked up from the shop, so there's nothing to ship")]
+    NotShippable,
     #[error("choose a service_id: the shopper didn't pick an EasyParcel option")]
     ServiceRequired,
     #[error(
@@ -99,6 +101,7 @@ impl From<BookingError> for crate::error::AppError {
             BookingError::NotPaid(_) => rejected(StatusCode::CONFLICT, "not_paid", &err),
             BookingError::AlreadyBooked => rejected(StatusCode::CONFLICT, "already_booked", &err),
             BookingError::NoShipment => rejected(StatusCode::CONFLICT, "no_shipment", &err),
+            BookingError::NotShippable => rejected(StatusCode::CONFLICT, "not_shippable", &err),
             BookingError::ServiceRequired => rejected(StatusCode::BAD_REQUEST, "service_required", &err),
             BookingError::OriginIncomplete => rejected(StatusCode::CONFLICT, "origin_incomplete", &err),
             BookingError::BadDate => rejected(StatusCode::BAD_REQUEST, "invalid_collection_date", &err),
@@ -231,6 +234,9 @@ impl EasyParcel {
     pub async fn quotes_for_order(&self, order_id: Uuid) -> Result<Vec<ServiceQuote>, BookingError> {
         let mut conn = self.db.acquire().await?;
         let order = orders::load(&mut conn, order_id).await?;
+        if order.shipping.is_pickup() {
+            return Err(BookingError::NotShippable);
+        }
         let mut settings = settings::load(&mut conn).await?;
         let weight_g = order_weight_g(&mut conn, order_id).await?;
         // Not held across the call to EasyParcel.
@@ -287,6 +293,9 @@ impl EasyParcel {
             }
         }
         let order = orders::load(&mut conn, order_id).await?;
+        if order.shipping.is_pickup() {
+            return Err(BookingError::NotShippable);
+        }
         if order.status != OrderStatus::Paid {
             let status = serde_json::to_value(order.status)
                 .ok()

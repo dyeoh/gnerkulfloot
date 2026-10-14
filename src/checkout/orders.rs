@@ -22,7 +22,7 @@ use crate::{
     mail::OrderEmail,
     money::Money,
     shipping::{
-        ShippingOption,
+        ShippingOption, pickup,
         shipments::{self, ShipmentView},
     },
 };
@@ -172,7 +172,13 @@ pub async fn place(
     }
 
     let email = users::normalize_email(&req.email).map_err(|e| CheckoutError::InvalidInput(e.to_string()))?;
-    let address = req.shipping_address.normalized()?;
+    // A shopper collecting the order only gives a name and phone.
+    let picking_up = req.shipping_option_id.as_deref() == Some(pickup::OPTION_ID);
+    let address = if picking_up {
+        req.shipping_address.normalized_for_pickup()?
+    } else {
+        req.shipping_address.normalized()?
+    };
     let notes = req.notes.trim().to_owned();
     if notes.chars().count() > 1000 {
         return Err(CheckoutError::InvalidInput(
@@ -186,7 +192,7 @@ pub async fn place(
         QuoteRequest {
             currency: req.currency,
             lines: req.lines.clone(),
-            destination: address.destination(),
+            destination: (!picking_up).then(|| address.destination()),
             shipping_option_id: req.shipping_option_id.clone(),
         },
     )

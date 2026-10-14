@@ -68,7 +68,7 @@ in structure.
 | Concern              | Trait                 | Adapters                                   |
 |----------------------|-----------------------|--------------------------------------------|
 | Payments             | `PaymentAdapter`      | `Hitpay` (more gateways, or TnG direct, later) |
-| Shipping             | `ShippingAdapter`     | `FlatRate`, `EasyParcel`                   |
+| Shipping             | `ShippingAdapter`     | `FlatRate`, `EasyParcel`, `Pickup` (collected from the shop) |
 | Mail                 | `MailAdapter`         | `Smtp`, `Log` (dev/tests)                  |
 | Sign-in              | `SignInAdapter`       | `Oidc` (any OpenID Connect issuer; Apple is `Oidc` with a signed client secret), `Github` |
 

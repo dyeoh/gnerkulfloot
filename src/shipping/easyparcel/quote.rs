@@ -314,6 +314,7 @@ impl EasyParcel {
                 adapter: "easyparcel".into(),
                 name: q.display_name(),
                 price,
+                details: None,
             })
             .collect())
     }

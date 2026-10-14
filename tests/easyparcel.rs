@@ -1612,3 +1612,51 @@ async fn admins_see_the_couriers_they_can_choose_from(db: PgPool) {
     .await;
     assert_eq!(res.json["code"], "origin_incomplete");
 }
+
+#[sqlx::test]
+async fn pickup_orders_are_never_booked(db: PgPool) {
+    let s = shop(db, 5).await;
+    let point = json!({"name": "Shop", "address_1": "12 Jalan Padungan", "city": "Kuching", "state": "Sarawak",
+                       "postcode": "93100", "country": "MY", "hours": ""});
+    assert_eq!(
+        set(&s, json!({"methods": ["easyparcel", "pickup"], "pickup": point}))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    let placed = send(
+        &s.app,
+        "POST",
+        "/v1/orders",
+        None,
+        Some(json!({
+            "email": "siti@example.com", "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+            "shipping_option_id": "pickup:shop", "shipping_address": {"name": "Siti", "phone": "0123456789"},
+        })),
+    )
+    .await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{:?}", placed.json);
+    let id = placed.json["order"]["id"].as_str().unwrap();
+    send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/mark-paid"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(
+        book(&s, id, json!({"service_id": "EP-CS050"})).await.json["code"],
+        "not_shippable"
+    );
+    let quotes = send(
+        &s.app,
+        "GET",
+        &format!("/v1/admin/orders/{id}/shipment/quotes"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(quotes.json["code"], "not_shippable");
+    assert!(submits(&s).is_empty());
+}

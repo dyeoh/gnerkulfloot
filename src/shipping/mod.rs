@@ -9,6 +9,7 @@
 pub mod compare;
 pub mod easyparcel;
 mod flat_rate;
+pub mod pickup;
 pub mod settings;
 pub mod shipments;
 pub mod subdivisions;
@@ -23,6 +24,7 @@ use sqlx::PgPool;
 
 pub use easyparcel::EasyParcel;
 pub use flat_rate::FlatRate;
+pub use pickup::Pickup;
 pub use settings::ShippingMethod;
 
 use crate::{config::ShippingConfig, money::Money};
@@ -71,6 +73,16 @@ pub struct ShippingOption {
     pub adapter: String,
     pub name: String,
     pub price: Money,
+    /// More for the shopper, e.g. where and when to pick up.
+    #[serde(default)]
+    pub details: Option<String>,
+}
+
+impl ShippingOption {
+    /// Whether the shopper collects it, so there's nothing to deliver.
+    pub fn is_pickup(&self) -> bool {
+        self.adapter == "pickup"
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -99,8 +111,8 @@ pub struct Shipping {
     pub adapters: Vec<Arc<dyn ShippingAdapter>>,
 }
 
-/// Builds every adapter this server can use: flat rates always, EasyParcel
-/// when its section is configured. Which of them checkout asks is the
+/// Builds every adapter this server can use: flat rates and pickup always,
+/// EasyParcel when its section is configured. Which of them checkout asks is the
 /// `methods` shipping setting.
 ///
 /// # Errors
@@ -111,7 +123,8 @@ pub fn from_config(cfg: &ShippingConfig, db: &PgPool, public_url: Option<&str>) 
         .clone()
         .map(|c| EasyParcel::new(db.clone(), c, public_url).map(Arc::new))
         .transpose()?;
-    let mut adapters: Vec<Arc<dyn ShippingAdapter>> = vec![Arc::new(FlatRate::new(db.clone()))];
+    let mut adapters: Vec<Arc<dyn ShippingAdapter>> =
+        vec![Arc::new(FlatRate::new(db.clone())), Arc::new(Pickup::new(db.clone()))];
     if let Some(ep) = &easyparcel {
         adapters.push(ep.clone());
     }

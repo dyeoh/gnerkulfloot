@@ -28,6 +28,58 @@ pub struct Origin {
     pub country: String,
 }
 
+/// Where shoppers pick up their orders, and when.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
+pub struct PickupPoint {
+    /// e.g. "Flootshop Padungan".
+    pub name: String,
+    pub address_1: String,
+    #[serde(default)]
+    pub address_2: String,
+    pub city: String,
+    /// As shoppers write it, e.g. "Sarawak": tax rules for pickup orders match it.
+    #[serde(default)]
+    pub state: String,
+    pub postcode: String,
+    #[schema(example = "MY")]
+    pub country: String,
+    /// Opening hours, shown to shoppers, e.g. "Mon–Sat 10am–6pm".
+    #[serde(default)]
+    pub hours: String,
+}
+
+impl PickupPoint {
+    /// Whether there's enough address for shoppers to find it.
+    pub fn is_complete(&self) -> bool {
+        [&self.name, &self.address_1, &self.city, &self.postcode, &self.country]
+            .iter()
+            .all(|f| !f.trim().is_empty())
+    }
+
+    /// One line for shoppers: "1 Jalan Padungan, 93000 Kuching · Mon–Sat 10am–6pm".
+    pub fn details(&self) -> String {
+        let town = format!("{} {}", self.postcode.trim(), self.city.trim());
+        let place = [self.address_1.trim(), self.address_2.trim(), town.trim()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        match self.hours.trim() {
+            "" => place,
+            hours => format!("{place} · {hours}"),
+        }
+    }
+
+    /// Its address as a destination, for tax on pickup orders.
+    pub fn destination(&self) -> crate::shipping::Destination {
+        crate::shipping::Destination {
+            country: self.country.clone(),
+            state: self.state.to_uppercase(),
+            postcode: self.postcode.clone(),
+        }
+    }
+}
+
 /// The box a basket is quoted in, in centimetres.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, utoipa::ToSchema)]
 pub struct Parcel {
@@ -45,7 +97,7 @@ pub enum ShippingMethod {
     FlatRate,
     /// Live courier prices from EasyParcel; needs `[shipping.easyparcel]`.
     Easyparcel,
-    /// Collected from the shop.
+    /// Collected from the shop's pickup point; free, no address needed.
     Pickup,
 }
 
@@ -109,7 +161,11 @@ pub struct ShippingSettings {
     /// The methods checkout offers. Flat rates and EasyParcel can both be on,
     /// in which case shoppers see both sets of options.
     pub methods: Vec<ShippingMethod>,
+    /// Where parcels leave from, for couriers.
     pub origin: Origin,
+    /// Where shoppers collect orders, for the `pickup` method.
+    #[serde(default)]
+    pub pickup: PickupPoint,
     pub parcel: Parcel,
     pub service_method: ServiceMethod,
     /// How many courier options checkout shows, cheapest first.
@@ -134,6 +190,27 @@ impl ShippingSettings {
         let bad = |m: &str| Err(DataError::InvalidInput(m.into()));
         if self.offers(ShippingMethod::Easyparcel) && !easyparcel_available {
             return bad("EasyParcel isn't set up on this server: add [shipping.easyparcel] to its config first");
+        }
+        if self.offers(ShippingMethod::Pickup) && !self.pickup.is_complete() {
+            return bad("set the pickup point's name, address, city, postcode and country before offering pickup");
+        }
+        let p = &self.pickup;
+        if p.country.len() != 2 || !p.country.chars().all(|c| c.is_ascii_uppercase()) {
+            return bad("pickup.country must be a two-letter code, e.g. MY");
+        }
+        if [
+            &p.name,
+            &p.address_1,
+            &p.address_2,
+            &p.city,
+            &p.state,
+            &p.postcode,
+            &p.hours,
+        ]
+        .iter()
+        .any(|f| f.chars().count() > 200)
+        {
+            return bad("pickup fields are limited to 200 characters");
         }
         let o = &self.origin;
         if o.country != "MY" {
@@ -175,7 +252,9 @@ pub async fn load(conn: &mut PgConnection) -> Result<ShippingSettings, sqlx::Err
         r#"SELECT methods, origin_name, origin_phone, origin_address_1, origin_address_2, origin_city, origin_postcode,
                   origin_subdivision, origin_country, parcel_length_cm, parcel_width_cm, parcel_height_cm,
                   service_method AS "service_method: ServiceMethod", max_options, couriers,
-                  markup_bp, markup_fixed_amount, round_up_to_amount, markup_currency
+                  markup_bp, markup_fixed_amount, round_up_to_amount, markup_currency,
+                  pickup_name, pickup_address_1, pickup_address_2, pickup_city, pickup_state, pickup_postcode,
+                  pickup_country, pickup_hours
            FROM shipping_settings"#
     )
     .fetch_one(conn)
@@ -193,6 +272,16 @@ pub async fn load(conn: &mut PgConnection) -> Result<ShippingSettings, sqlx::Err
             postcode: r.origin_postcode,
             subdivision: r.origin_subdivision,
             country: r.origin_country,
+        },
+        pickup: PickupPoint {
+            name: r.pickup_name,
+            address_1: r.pickup_address_1,
+            address_2: r.pickup_address_2,
+            city: r.pickup_city,
+            state: r.pickup_state,
+            postcode: r.pickup_postcode,
+            country: r.pickup_country,
+            hours: r.pickup_hours,
         },
         parcel: Parcel {
             length_cm: r.parcel_length_cm,
@@ -227,6 +316,10 @@ pub async fn save(
     s.origin.subdivision = s.origin.subdivision.trim().to_uppercase();
     s.origin.country = s.origin.country.trim().to_uppercase();
     s.couriers.retain(|c| !c.trim().is_empty());
+    s.pickup.country = s.pickup.country.trim().to_uppercase();
+    if s.pickup.country.is_empty() {
+        s.pickup.country = "MY".into();
+    }
     s.validate(easyparcel_available)?;
     let methods: Vec<&str> = s.methods.iter().map(|m| m.id()).collect();
     sqlx::query!(
@@ -235,7 +328,10 @@ pub async fn save(
            origin_postcode = $6, origin_subdivision = $7, origin_country = $8,
            parcel_length_cm = $9, parcel_width_cm = $10, parcel_height_cm = $11, service_method = $12,
            max_options = $13, couriers = $14, markup_bp = $15, markup_fixed_amount = $16,
-           round_up_to_amount = $17, markup_currency = $18, methods = $19, updated_at = now()",
+           round_up_to_amount = $17, markup_currency = $18, methods = $19,
+           pickup_name = $20, pickup_address_1 = $21, pickup_address_2 = $22, pickup_city = $23,
+           pickup_state = $24, pickup_postcode = $25, pickup_country = $26, pickup_hours = $27,
+           updated_at = now()",
         s.origin.name.trim(),
         s.origin.phone.trim(),
         s.origin.address_1.trim(),
@@ -255,6 +351,14 @@ pub async fn save(
         s.markup.round_up_to.amount,
         s.markup.fixed.currency.code(),
         &methods as &[&str],
+        s.pickup.name.trim(),
+        s.pickup.address_1.trim(),
+        s.pickup.address_2.trim(),
+        s.pickup.city.trim(),
+        s.pickup.state.trim(),
+        s.pickup.postcode.trim(),
+        s.pickup.country,
+        s.pickup.hours.trim(),
     )
     .execute(&mut *conn)
     .await?;
