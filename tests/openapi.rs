@@ -62,6 +62,9 @@ const OPERATIONS: &[&str] = &[
     "PATCH /v1/admin/products/{id}",
     "POST /v1/admin/products/{id}/images",
     "POST /v1/admin/products/{id}/skus",
+    "GET /v1/admin/shipping/easyparcel",
+    "DELETE /v1/admin/shipping/easyparcel",
+    "POST /v1/admin/shipping/easyparcel/connect",
     "DELETE /v1/admin/shipping/rates/{id}",
     "PATCH /v1/admin/shipping/rates/{id}",
     "GET /v1/admin/shipping/zones",
@@ -99,6 +102,7 @@ const OPERATIONS: &[&str] = &[
     "POST /v1/payments/{adapter}/webhook",
     "GET /v1/products",
     "GET /v1/products/{slug}",
+    "GET /v1/shipping/easyparcel/callback",
     "GET /v1/setup",
     "POST /v1/setup",
 ];

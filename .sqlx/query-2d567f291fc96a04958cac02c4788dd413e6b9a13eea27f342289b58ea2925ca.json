@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM easyparcel_account",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2d567f291fc96a04958cac02c4788dd413e6b9a13eea27f342289b58ea2925ca"
+}

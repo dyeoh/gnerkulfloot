@@ -371,10 +371,13 @@ impl Default for TaxConfig {
 }
 
 /// Which shipping adapters offer rates at checkout. Their options are merged.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// Not `Debug`: `easyparcel` holds secrets.
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ShippingConfig {
     pub adapters: Vec<ShippingAdapterKind>,
+    /// Required when `adapters` includes `easyparcel`.
+    pub easyparcel: Option<EasyParcelConfig>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -382,14 +385,39 @@ pub struct ShippingConfig {
 pub enum ShippingAdapterKind {
     /// Zones and rates managed through the admin API.
     FlatRate,
+    /// Live courier prices, booking and tracking through EasyParcel.
+    Easyparcel,
 }
 
 impl Default for ShippingConfig {
     fn default() -> Self {
         Self {
             adapters: vec![ShippingAdapterKind::FlatRate],
+            easyparcel: None,
         }
     }
+}
+
+/// An app registered in EasyParcel's Developer Hub. Which EasyParcel account
+/// (sandbox or live) it acts for is chosen when an admin connects it.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct EasyParcelConfig {
+    pub client_id: String,
+    pub client_secret: String,
+    /// 32 random bytes, base64: encrypts the EasyParcel tokens kept in the
+    /// database, so a database leak alone doesn't hand out wallet access.
+    /// Generate one with `openssl rand -base64 32`.
+    pub token_key: String,
+    /// How long checkout waits for live prices before showing the other options without them.
+    #[serde(default = "default_easyparcel_timeout")]
+    pub quote_timeout_secs: u64,
+    /// Overrides EasyParcel's address; only for tests.
+    #[serde(default)]
+    pub api_base: Option<String>,
+}
+
+fn default_easyparcel_timeout() -> u64 {
+    5
 }
 
 /// How shoppers pay online, picked with `adapter`. Not `Debug`: holds secrets.

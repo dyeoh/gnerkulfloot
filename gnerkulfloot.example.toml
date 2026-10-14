@@ -86,6 +86,14 @@ rounding = "half_up"           # or "half_even"
 [shipping]
 adapters = ["flat_rate"]       # zones and rates managed via /v1/admin/shipping
 
+# EasyParcel (Malaysia): an app from EasyParcel's Developer Hub. An admin then
+# connects the shop's sandbox or live account from the admin. See the README.
+# [shipping.easyparcel]
+# client_id = ""
+# client_secret = ""             # better: GNK__SHIPPING__EASYPARCEL__CLIENT_SECRET
+# token_key = ""                 # openssl rand -base64 32; encrypts the stored EasyParcel login
+# quote_timeout_secs = 5
+
 [payments]
 # How shoppers pay online. "none": staff mark orders paid (cash, bank transfer).
 # "hitpay": HitPay hosted checkout (DuitNow QR, Touch 'n Go, cards…). See README.

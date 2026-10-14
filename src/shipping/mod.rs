@@ -6,6 +6,7 @@
 //! re-quoted and its chosen option found again without trusting the client's
 //! price.
 
+pub mod easyparcel;
 mod flat_rate;
 pub mod zones;
 
@@ -16,9 +17,13 @@ use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
+pub use easyparcel::EasyParcel;
 pub use flat_rate::FlatRate;
 
-use crate::{config::ShippingAdapterKind, money::Money};
+use crate::{
+    config::{ShippingAdapterKind, ShippingConfig},
+    money::Money,
+};
 
 /// Where a parcel is going, as much as rate lookup needs.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -84,14 +89,39 @@ pub trait ShippingAdapter: Send + Sync {
     async fn quote(&self, req: &ShipmentRequest) -> Result<Vec<ShippingOption>, ShippingError>;
 }
 
-/// Builds the adapters enabled in config.
-pub fn from_config(kinds: &[ShippingAdapterKind], db: &PgPool) -> Vec<Arc<dyn ShippingAdapter>> {
-    kinds
+/// What shipping config sets up.
+pub struct Shipping {
+    /// `None` unless `[shipping.easyparcel]` is configured.
+    pub easyparcel: Option<Arc<EasyParcel>>,
+    /// The adapters that quote at checkout.
+    pub adapters: Vec<Arc<dyn ShippingAdapter>>,
+}
+
+/// Builds the EasyParcel integration when its section is configured, and the
+/// adapters that quote at checkout.
+///
+/// # Errors
+/// Fails if `easyparcel` is listed without its section, or its `token_key` is bad.
+pub fn from_config(cfg: &ShippingConfig, db: &PgPool, public_url: Option<&str>) -> anyhow::Result<Shipping> {
+    let easyparcel = cfg
+        .easyparcel
+        .clone()
+        .map(|c| EasyParcel::new(db.clone(), c, public_url).map(Arc::new))
+        .transpose()?;
+    let adapters = cfg
+        .adapters
         .iter()
-        .map(|kind| match kind {
-            ShippingAdapterKind::FlatRate => Arc::new(FlatRate::new(db.clone())) as Arc<dyn ShippingAdapter>,
+        .filter_map(|kind| match kind {
+            ShippingAdapterKind::FlatRate => Some(Ok(Arc::new(FlatRate::new(db.clone())) as Arc<dyn ShippingAdapter>)),
+            // Quoting arrives with the next change; connecting and booking don't need it.
+            ShippingAdapterKind::Easyparcel => easyparcel.is_none().then(|| {
+                Err(anyhow::anyhow!(
+                    "shipping.adapters lists easyparcel, but there's no [shipping.easyparcel] section"
+                ))
+            }),
         })
-        .collect()
+        .collect::<anyhow::Result<_>>()?;
+    Ok(Shipping { easyparcel, adapters })
 }
 
 /// Asks every adapter for options and merges them, cheapest first.

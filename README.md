@@ -111,7 +111,7 @@ Each external service is picked with an `adapter` key in its section.
 | `[storage]` | `local`, `s3` (AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO, SeaweedFS…) | ✅ |
 | `[payments]` | `hitpay` (see [Payments](#payments)), or `none` (staff mark orders paid) | ✅ |
 | `[shipping]` | `adapters = ["flat_rate"]`: rates you manage yourself (see [Checkout](#checkout-and-orders)) | ✅ |
-| `[shipping]` | `easyparcel` | planned |
+| `[shipping.easyparcel]` | EasyParcel: connecting an account (see [EasyParcel](#easyparcel)); live quotes, booking and tracking are on the way | 🚧 |
 | `[auth.sign_in_with.<id>]` | `oidc` (Google, Microsoft, Keycloak…), `apple`, `github` (see [Sign in with…](#sign-in-with-google-apple-or-github)) | ✅ |
 | `[mail.transactional]` | `smtp` (Google Workspace, SES, Brevo…, see [Email](#email)), `log` (development) | ✅ |
 | `[mail.marketing]` | `smtp` | planned |
@@ -495,6 +495,46 @@ curl -X POST localhost:8080/v1/admin/tax-rules -H "authorization: Bearer $TOKEN"
 
 The most specific tax rule for the address wins (postcode prefix, then state,
 then country). If none matches, `tax.default_rate_bp` applies.
+
+### EasyParcel
+
+[EasyParcel](https://easyparcel.com/my/) books Malaysian couriers (J&T, Pos
+Laju, DHL, Ninja Van…) from one wallet. It has no flat rates: every courier
+prices each parcel by origin and destination, weight and box size.
+
+**1. Create an app** in EasyParcel's Developer Hub (https://api.easyparcel.com →
+Applications → Create New Application). Set its redirect URI to
+`{server.public_url}/v1/shipping/easyparcel/callback`, e.g.
+`http://localhost:8080/v1/shipping/easyparcel/callback` locally, and copy the
+client ID and secret into config:
+
+```toml
+[shipping.easyparcel]
+client_id = "..."
+client_secret = "..."            # better: GNK__SHIPPING__EASYPARCEL__CLIENT_SECRET
+token_key = "..."                # openssl rand -base64 32
+```
+
+`server.public_url` must be set. `token_key` encrypts the EasyParcel login we
+keep in the database; changing it means connecting again.
+
+**2. Connect the account.** EasyParcel only offers an OAuth login, so an admin
+connects the shop's account once:
+
+| Endpoint | What |
+|---|---|
+| `POST /v1/admin/shipping/easyparcel/connect` | `{"return_to": "https://admin.example.com/settings"}` → `{"authorize_url"}`. Send the browser there to log in at EasyParcel. `return_to` must be on an origin in `server.cors_origins`, and gets `?easyparcel=connected`, or `?easyparcel=error&reason=cancelled\|failed`. |
+| `GET /v1/admin/shipping/easyparcel` | whether it's configured and connected, who connected it, and the wallet balance |
+| `DELETE /v1/admin/shipping/easyparcel` | disconnect |
+
+Whether it's a **sandbox or live** account depends on which one the admin
+logs in with. For testing, add a sandbox connection to your app in the
+Developer Hub (Settings → Connection Management → Add New Connection →
+Sandbox) and top it up with test credit there. A sandbox login can't become
+live: connect again with the live account.
+
+The login is refreshed automatically. If EasyParcel stops accepting it (revoked,
+or unused for too long), the status says so and an admin connects again.
 
 ### Buying (shoppers)
 
