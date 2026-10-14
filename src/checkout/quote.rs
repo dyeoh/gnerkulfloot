@@ -31,8 +31,9 @@ pub struct QuoteRequest {
     /// address) to see only pickup, if the shop offers it.
     #[serde(default)]
     pub destination: Option<Destination>,
-    /// Picks a shipping option from a previous quote; the cheapest otherwise.
-    /// Picking up (`pickup:shop`) taxes the order where it's collected.
+    /// Picks a shipping option from a previous quote. Otherwise the cheapest
+    /// delivery, or pickup when it's all there is. Picking up (`pickup:shop`)
+    /// taxes the order where it's collected.
     pub shipping_option_id: Option<String>,
 }
 
@@ -202,7 +203,12 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
                 .cloned()
                 .ok_or(CheckoutError::UnknownShippingOption)?,
         ),
-        None => shipping_options.first().cloned(),
+        // An address means delivery: free pickup isn't the default, only a choice.
+        None => shipping_options
+            .iter()
+            .find(|o| !o.is_pickup())
+            .or_else(|| shipping_options.first())
+            .cloned(),
     };
 
     totals(

@@ -38,6 +38,8 @@ pub enum OrderStatus {
     /// Placed and holding stock until paid or `expires_at`.
     PendingPayment,
     Paid,
+    /// A pickup order the shop has ready; the customer's been told to come.
+    ReadyForPickup,
     Fulfilled,
     Cancelled,
     /// Not paid in time; its stock went back on sale.
@@ -82,7 +84,10 @@ pub struct OrderView {
     pub paid_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub cancelled_at: Option<OffsetDateTime>,
-    /// When staff marked it sent.
+    /// When staff said a pickup order was ready to collect.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub ready_at: Option<OffsetDateTime>,
+    /// When staff marked it sent (or, for pickup, collected).
     #[serde(with = "time::serde::rfc3339::option")]
     pub fulfilled_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
@@ -335,7 +340,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<OrderView, Checko
     let o = sqlx::query!(
         r#"SELECT id, number, status AS "status: OrderStatus", email, currency, subtotal_amount, shipping_amount,
                   tax_amount, total_amount, prices_include_tax, tax_name, tax_rate_bp, shipping_option,
-                  shipping_address, notes, paid_via, expires_at, paid_at, cancelled_at, fulfilled_at, created_at
+                  shipping_address, notes, paid_via, expires_at, paid_at, cancelled_at, ready_at, fulfilled_at, created_at
            FROM orders WHERE id = $1"#,
         id
     )
@@ -391,6 +396,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<OrderView, Checko
         expires_at: o.expires_at,
         paid_at: o.paid_at,
         cancelled_at: o.cancelled_at,
+        ready_at: o.ready_at,
         fulfilled_at: o.fulfilled_at,
         created_at: o.created_at,
         shipment,
@@ -456,10 +462,10 @@ pub async fn cancel(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutError> {
     Ok(order)
 }
 
-/// Marks a paid order as sent to the customer.
+/// Marks a paid order as sent to the customer, or a pickup order as collected.
 ///
 /// # Errors
-/// `InvalidState` if the order isn't paid (or was already sent).
+/// `InvalidState` if the order isn't paid or ready to collect (or was already sent).
 pub async fn fulfil(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutError> {
     let mut tx = db.begin().await?;
     let status = sqlx::query_scalar!(
@@ -469,7 +475,7 @@ pub async fn fulfil(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutError> {
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(CheckoutError::NotFound)?;
-    if status != OrderStatus::Paid {
+    if !matches!(status, OrderStatus::Paid | OrderStatus::ReadyForPickup) {
         return Err(CheckoutError::InvalidState(format!(
             "only paid orders can be marked sent; this one is {}",
             serde_json::to_value(status)
@@ -483,6 +489,53 @@ pub async fn fulfil(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutError> {
         id
     )
     .execute(&mut *tx)
+    .await?;
+    let order = load(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(order)
+}
+
+/// Marks a paid pickup order ready to collect, and emails the customer.
+///
+/// # Errors
+/// `InvalidState` unless it's a paid pickup order.
+pub async fn mark_ready(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutError> {
+    let mut tx = db.begin().await?;
+    let row = sqlx::query!(
+        r#"SELECT status AS "status: OrderStatus", shipping_option->>'adapter' AS adapter FROM orders WHERE id = $1 FOR UPDATE"#,
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(CheckoutError::NotFound)?;
+    if row.adapter.as_deref() != Some("pickup") {
+        return Err(CheckoutError::InvalidState(
+            "only pickup orders can be ready to collect; mark a delivery sent instead".into(),
+        ));
+    }
+    if row.status != OrderStatus::Paid {
+        return Err(CheckoutError::InvalidState(format!(
+            "only paid orders can be ready to collect; this one is {}",
+            serde_json::to_value(row.status)
+                .expect("status serializes")
+                .as_str()
+                .unwrap_or("?")
+        )));
+    }
+    sqlx::query!(
+        "UPDATE orders SET status = 'ready_for_pickup', ready_at = now(), updated_at = now() WHERE id = $1",
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    // Deduplicated per order, so the customer is told once.
+    jobs::enqueue(
+        &mut tx,
+        &Job::OrderEmail {
+            order_id: id,
+            email: OrderEmail::ReadyForPickup,
+        },
+    )
     .await?;
     let order = load(&mut tx, id).await?;
     tx.commit().await?;

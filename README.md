@@ -482,9 +482,12 @@ pickup, so a storefront can show "Pick up" before the shopper types an
 address. An order with `"shipping_option_id": "pickup:shop"` only needs
 `shipping_address.name` and `phone`. Its option carries `details` (where and
 when to collect), snapshotted with the order, and it's taxed by the pickup
-point's address rather than the shopper's. Staff mark it collected with
-`POST /v1/admin/orders/{id}/fulfil`; it can't be booked with a courier
-(`not_shippable`).
+point's address rather than the shopper's. When it's packed, staff mark it
+ready with `POST /v1/admin/orders/{id}/ready` (the customer is emailed),
+then collected with `POST /v1/admin/orders/{id}/fulfil`. It can't be booked
+with a courier (`not_shippable`). With an address and no option chosen,
+checkout defaults to the cheapest delivery: free pickup is only ever chosen,
+never assumed.
 
 ### Setting up shipping and tax (staff)
 
@@ -689,7 +692,8 @@ address and the chosen option; anything price-like in the request is ignored.
 |---|---|
 | `pending_payment` | placed, stock held, waiting for payment |
 | `paid` | payment confirmed by the payment provider, or by staff |
-| `fulfilled` | sent to the customer; staff mark it with `POST /v1/admin/orders/{id}/fulfil` |
+| `ready_for_pickup` | a pickup order that's packed and waiting; staff mark it with `POST /v1/admin/orders/{id}/ready`, which emails the customer where and when to collect it (once) |
+| `fulfilled` | sent to the customer, or collected; staff mark it with `POST /v1/admin/orders/{id}/fulfil` (from `paid` or `ready_for_pickup`) |
 | `cancelled` | cancelled by staff before payment; stock went back on sale |
 | `expired` | not paid within `checkout.payment_window_minutes`; stock went back on sale |
 

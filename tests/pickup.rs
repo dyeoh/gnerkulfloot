@@ -124,6 +124,10 @@ async fn without_an_address_only_pickup_is_offered(db: PgPool) {
     .await;
     assert_eq!(ids(&q)[0], "pickup:shop");
     assert!(ids(&q).iter().any(|id| id.starts_with("flat_rate:")));
+    assert_eq!(
+        q["shipping"]["adapter"], "flat_rate",
+        "an address means delivery: free pickup is a choice, not the default"
+    );
 
     // Switched off, it's gone.
     set_methods(&s, json!(["flat_rate"]), None).await;
@@ -247,4 +251,134 @@ async fn a_pickup_order_needs_only_a_name_and_phone(db: PgPool) {
     )
     .await;
     assert_eq!(collected.json["status"], "fulfilled");
+}
+
+/// A pickup order, placed as a guest. Returns its id.
+async fn pickup_order(s: &Shop) -> String {
+    let placed = send(
+        &s.app,
+        "POST",
+        "/v1/orders",
+        None,
+        Some(json!({
+            "email": "siti@example.com", "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+            "shipping_option_id": "pickup:shop", "shipping_address": {"name": "Siti", "phone": "012-345 6789"},
+        })),
+    )
+    .await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{:?}", placed.json);
+    placed.json["order"]["id"].as_str().unwrap().to_owned()
+}
+
+async fn ready(s: &Shop, id: &str) -> common::Res {
+    send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/ready"),
+        Some(&s.admin),
+        None,
+    )
+    .await
+}
+
+#[sqlx::test]
+async fn customers_are_told_once_when_their_order_is_ready(db: PgPool) {
+    let s = shop(db).await;
+    set_methods(&s, json!(["flat_rate", "pickup"]), Some(POINT)).await;
+    let id = pickup_order(&s).await;
+    assert_eq!(ready(&s, &id).await.status, StatusCode::CONFLICT, "not paid yet");
+    send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/mark-paid"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+
+    let res = ready(&s, &id).await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    assert_eq!(res.json["status"], "ready_for_pickup");
+    assert!(res.json["ready_at"].is_string());
+    assert_eq!(ready(&s, &id).await.status, StatusCode::CONFLICT, "already ready");
+    let paid_again = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/mark-paid"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(paid_again.status, StatusCode::CONFLICT, "a ready order is already paid");
+
+    worker::run_jobs(&s.state).await;
+    worker::run_jobs(&s.state).await;
+    let told: Vec<_> = s
+        .log
+        .outbox()
+        .into_iter()
+        .filter(|e| e.subject.contains("is ready to collect"))
+        .collect();
+    assert_eq!(told.len(), 1);
+    let email = &told[0];
+    assert!(
+        email.text.contains("ready to collect at Flootshop Padungan"),
+        "{}",
+        email.text
+    );
+    assert!(
+        email
+            .text
+            .contains("12 Jalan Padungan, 93100 Kuching · Mon–Sat 10am–6pm"),
+        "{}",
+        email.text
+    );
+    assert!(email.html.contains("Bring your order number"), "{}", email.html);
+
+    let listed = send(
+        &s.app,
+        "GET",
+        "/v1/admin/orders?status=ready_for_pickup",
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(listed.json["items"][0]["id"], id.as_str());
+
+    let collected = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/fulfil"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(collected.json["status"], "fulfilled");
+    assert!(collected.json["fulfilled_at"].is_string() && collected.json["ready_at"].is_string());
+}
+
+#[sqlx::test]
+async fn only_paid_pickup_orders_can_be_ready(db: PgPool) {
+    let s = shop(db.clone()).await;
+    set_methods(&s, json!(["flat_rate", "pickup"]), Some(POINT)).await;
+    let delivery = common::place_order(&s.app, &s.sku, "siti@example.com", None).await;
+    send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{delivery}/mark-paid"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    let res = ready(&s, &delivery).await;
+    assert_eq!(res.status, StatusCode::CONFLICT);
+    assert!(
+        res.json["detail"].as_str().unwrap().contains("only pickup orders"),
+        "{:?}",
+        res.json
+    );
+    assert_eq!(
+        ready(&s, "01a00000-0000-7000-8000-000000000000").await.status,
+        StatusCode::NOT_FOUND
+    );
 }

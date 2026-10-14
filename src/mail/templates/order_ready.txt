@@ -1,0 +1,14 @@
+Hi {{ name }},
+
+Your order #{{ number }} is ready to collect at {{ pickup_name }}.
+
+{{ pickup_details }}
+
+Bring your order number, #{{ number }}, when you come.
+{% for line in lines %}
+  {{ line.quantity }} × {{ line.name }}
+{%- endfor %}
+
+If you have any questions, just reply to this email.
+
+{{ shop }}

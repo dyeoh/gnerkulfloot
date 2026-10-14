@@ -3,7 +3,11 @@
 <body style="margin:0;padding:24px;background:#f6f6f6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#222">
   <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:8px;padding:24px">
     <p>Hi {{ name }},</p>
-    {% if shipped %}
+    {% if ready %}
+    <p>Your order <strong>#{{ number }}</strong> is ready to collect at <strong>{{ pickup_name }}</strong>.</p>
+    <p>{{ pickup_details }}</p>
+    <p>Bring your order number, <strong>#{{ number }}</strong>, when you come.</p>
+    {% elif shipped %}
     <p>Your order <strong>#{{ number }}</strong> is on its way with <strong>{{ courier }}</strong>.{% if tracking_number %} Tracking number: <strong>{{ tracking_number }}</strong>.{% endif %}</p>
     {% if tracking_url %}<p><a href="{{ tracking_url }}">Track your parcel</a></p>{% endif %}
     {% elif paid %}

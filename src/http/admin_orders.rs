@@ -35,6 +35,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(cancel_order))
         .routes(routes!(mark_order_paid))
         .routes(routes!(fulfil_order))
+        .routes(routes!(mark_order_ready))
         .routes(routes!(shipment_quotes))
         .routes(routes!(book_shipment))
         .routes(routes!(cancel_shipment))
@@ -207,6 +208,36 @@ async fn fulfil_order(
     let order = orders::fulfil(&state.db, id).await?;
     tracing::info!(order_id = %id, by = %user.id, "order marked sent");
     Ok(Json(order))
+}
+
+/// Mark a pickup order ready
+///
+/// For a paid order the customer picks up: it's packed and waiting. The
+/// customer is emailed where and when to collect it (once, however many times
+/// this is called). Mark it collected afterwards with `POST …/fulfil`.
+#[utoipa::path(
+    post,
+    path = "/admin/orders/{id}/ready",
+    tag = "admin-orders",
+    params(("id" = Uuid, Path, description = "Order id")),
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The order, now ready_for_pickup", body = AdminOrder),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+        (status = 404, response = NotFound),
+        (status = 409, description = "It isn't a paid pickup order",
+            body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn mark_order_ready(
+    State(state): State<AppState>,
+    StaffUser(user): StaffUser,
+    Path(id): Path<Uuid>,
+) -> Result<Json<AdminOrder>, AppError> {
+    orders::mark_ready(&state.db, id).await?;
+    tracing::info!(order_id = %id, by = %user.id, "order marked ready to collect");
+    Ok(Json(admin_order(&state, id).await?))
 }
 
 /// Courier services for an order

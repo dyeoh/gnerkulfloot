@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, number, status AS \"status: OrderStatus\", email, currency, subtotal_amount, shipping_amount,\n                  tax_amount, total_amount, prices_include_tax, tax_name, tax_rate_bp, shipping_option,\n                  shipping_address, notes, paid_via, expires_at, paid_at, cancelled_at, fulfilled_at, created_at\n           FROM orders WHERE id = $1",
+  "query": "SELECT id, number, status AS \"status: OrderStatus\", email, currency, subtotal_amount, shipping_amount,\n                  tax_amount, total_amount, prices_include_tax, tax_name, tax_rate_bp, shipping_option,\n                  shipping_address, notes, paid_via, expires_at, paid_at, cancelled_at, ready_at, fulfilled_at, created_at\n           FROM orders WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -100,11 +100,16 @@
       },
       {
         "ordinal": 19,
-        "name": "fulfilled_at",
+        "name": "ready_at",
         "type_info": "Timestamptz"
       },
       {
         "ordinal": 20,
+        "name": "fulfilled_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 21,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -135,8 +140,9 @@
       true,
       true,
       true,
+      true,
       false
     ]
   },
-  "hash": "d11d0f44ac6323520a660dc3be02b21bdfe78f890af97c3c9be22ffa07f8182d"
+  "hash": "a3256c34e56e51a1adc1d35aa227e0b0df96d94eae8d83696dd693923dc2b3ea"
 }

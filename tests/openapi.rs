@@ -56,6 +56,7 @@ const OPERATIONS: &[&str] = &[
     "POST /v1/admin/orders/{id}/cancel",
     "POST /v1/admin/orders/{id}/mark-paid",
     "POST /v1/admin/orders/{id}/fulfil",
+    "POST /v1/admin/orders/{id}/ready",
     "POST /v1/admin/orders/{id}/shipment",
     "POST /v1/admin/orders/{id}/shipment/cancel",
     "GET /v1/admin/orders/{id}/shipment/quotes",

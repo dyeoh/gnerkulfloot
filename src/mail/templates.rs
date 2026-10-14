@@ -20,6 +20,8 @@ pub enum OrderEmail {
     Paid,
     /// "Your order is on its way", with the courier and tracking.
     Shipped,
+    /// "Your order is ready to collect", with where and when.
+    ReadyForPickup,
 }
 
 static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
@@ -30,6 +32,8 @@ static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
         .expect("order_paid.txt is valid");
     env.add_template("order_shipped.txt", include_str!("templates/order_shipped.txt"))
         .expect("order_shipped.txt is valid");
+    env.add_template("order_ready.txt", include_str!("templates/order_ready.txt"))
+        .expect("order_ready.txt is valid");
     env.add_template("order.html", include_str!("templates/order.html"))
         .expect("order.html is valid");
     env.add_template("verify_email.txt", include_str!("templates/verify_email.txt"))
@@ -100,6 +104,7 @@ pub fn render_order_email(
         address,
         paid => kind == OrderEmail::Paid,
         shipped => kind == OrderEmail::Shipped,
+        ready => kind == OrderEmail::ReadyForPickup,
         pickup => order.shipping.is_pickup(),
         pickup_name => order.shipping.name.strip_prefix("Pick up at ").unwrap_or(&order.shipping.name),
         pickup_details => order.shipping.details.clone().unwrap_or_default(),
@@ -116,6 +121,10 @@ pub fn render_order_email(
             format!("Payment received for order #{}", order.number),
         ),
         OrderEmail::Shipped => ("order_shipped.txt", format!("Order #{} is on its way", order.number)),
+        OrderEmail::ReadyForPickup => (
+            "order_ready.txt",
+            format!("Order #{} is ready to collect", order.number),
+        ),
     };
     Ok(Email {
         to: order.email.clone(),
