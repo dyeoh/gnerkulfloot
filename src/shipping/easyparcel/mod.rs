@@ -9,6 +9,7 @@
 //! also shows its prices at checkout.
 
 pub mod account;
+pub mod booking;
 pub mod quote;
 
 use aes_gcm::{

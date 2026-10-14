@@ -1,8 +1,11 @@
 //! Order management for staff.
 
+use std::sync::Arc;
+
 use axum::{
     Json,
     extract::{Path, Query, State},
+    http::{HeaderMap, HeaderName, StatusCode},
 };
 use serde::Serialize;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -15,8 +18,15 @@ use crate::{
     error::{AppError, Problem},
     http::docs::{Forbidden, NotFound, Unauthorized},
     payments::{self, PaymentView},
+    shipping::{
+        EasyParcel,
+        easyparcel::booking::{BookRequest, ServiceQuote},
+        shipments::{self, AdminShipment},
+    },
     state::AppState,
 };
+
+const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -25,6 +35,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(cancel_order))
         .routes(routes!(mark_order_paid))
         .routes(routes!(fulfil_order))
+        .routes(routes!(shipment_quotes))
+        .routes(routes!(book_shipment))
+        .routes(routes!(cancel_shipment))
 }
 
 /// An order as staff see it: with its payments and any reason it needs attention.
@@ -35,13 +48,28 @@ struct AdminOrder {
     /// Set when the order needs a person, e.g. paid after its stock sold out.
     review_reason: Option<String>,
     payments: Vec<PaymentView>,
+    /// Every carrier booking for it, newest first, with labels and costs.
+    shipments: Vec<AdminShipment>,
 }
 
 async fn admin_order(state: &AppState, id: Uuid) -> Result<AdminOrder, AppError> {
+    let mut conn = state.db.acquire().await?;
     Ok(AdminOrder {
-        order: orders::load(&mut *state.db.acquire().await?, id).await?,
+        order: orders::load(&mut conn, id).await?,
         review_reason: orders::review_reason(&state.db, id).await?,
         payments: payments::for_order(&state.db, id).await?,
+        shipments: shipments::for_order(&mut conn, id).await?,
+    })
+}
+
+fn easyparcel(state: &AppState) -> Result<&Arc<EasyParcel>, AppError> {
+    state.easyparcel.as_ref().ok_or_else(|| AppError::Rejected {
+        status: StatusCode::CONFLICT,
+        detail: "EasyParcel isn't set up: add [shipping.easyparcel] to the config".into(),
+        extra: serde_json::json!({"code": "easyparcel_not_configured"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
     })
 }
 
@@ -179,4 +207,117 @@ async fn fulfil_order(
     let order = orders::fulfil(&state.db, id).await?;
     tracing::info!(order_id = %id, by = %user.id, "order marked sent");
     Ok(Json(order))
+}
+
+/// Courier services for an order
+///
+/// The EasyParcel services the shipping settings allow for this order's
+/// address and weight, cheapest first, at what booking would charge the
+/// wallet. `chosen_at_checkout` marks the shopper's pick.
+#[utoipa::path(
+    get,
+    path = "/admin/orders/{id}/shipment/quotes",
+    tag = "admin-orders",
+    params(("id" = Uuid, Path, description = "Order id")),
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Services, cheapest first; empty when EasyParcel can't ship there", body = Vec<ServiceQuote>),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+        (status = 404, response = NotFound),
+        (status = 409, description = "`easyparcel_not_configured` or `easyparcel_not_connected`",
+            body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn shipment_quotes(
+    State(state): State<AppState>,
+    _: StaffUser,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<ServiceQuote>>, AppError> {
+    Ok(Json(easyparcel(&state)?.quotes_for_order(id).await?))
+}
+
+/// Book a shipment
+///
+/// Books the parcel for a paid order with EasyParcel, **charging the shop's
+/// EasyParcel wallet**, and marks the order sent. The answer has the label
+/// (`shipments[0].label_url`) and tracking number; the shopper is emailed the
+/// tracking. An order has at most one live shipment, so a repeat (or a second
+/// person booking at once) gets `already_booked` instead of a second charge.
+/// Send an `Idempotency-Key` to retry safely after a timeout.
+///
+/// Errors (`code`): `not_paid`, `already_booked`, `service_required`,
+/// `origin_incomplete`, `invalid_collection_date`, `insufficient_balance`,
+/// `easyparcel_rejected` (EasyParcel's reason in `detail`),
+/// `booking_unconfirmed` (EasyParcel's answer was lost; it's being checked, don't
+/// book elsewhere), `easyparcel_not_configured`, `easyparcel_not_connected`.
+#[utoipa::path(
+    post,
+    path = "/admin/orders/{id}/shipment",
+    tag = "admin-orders",
+    params(("id" = Uuid, Path, description = "Order id"),
+        ("Idempotency-Key" = Option<String>, Header, description = "Unique per booking attempt; a repeat does nothing")),
+    request_body = BookRequest,
+    security(("bearer" = [])),
+    responses(
+        (status = 201, description = "Booked: the order with its shipment", body = AdminOrder),
+        (status = 400, description = "`service_required` or `invalid_collection_date`",
+            body = Problem, content_type = "application/problem+json"),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+        (status = 404, response = NotFound),
+        (status = 409, description = "`not_paid`, `already_booked`, `origin_incomplete`, `insufficient_balance`, `easyparcel_not_configured` or `easyparcel_not_connected`",
+            body = Problem, content_type = "application/problem+json"),
+        (status = 502, description = "`easyparcel_rejected`, `easyparcel_unavailable` or `booking_unconfirmed`",
+            body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn book_shipment(
+    State(state): State<AppState>,
+    StaffUser(user): StaffUser,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(body): Json<BookRequest>,
+) -> Result<(StatusCode, Json<AdminOrder>), AppError> {
+    let key = headers
+        .get(&IDEMPOTENCY_KEY)
+        .map(|v| v.to_str())
+        .transpose()
+        .map_err(|_| AppError::BadRequest("Idempotency-Key must be ASCII".into()))?;
+    easyparcel(&state)?.book(id, body, key, user.id).await?;
+    tracing::info!(order_id = %id, by = %user.id, "shipment booked by staff");
+    Ok((StatusCode::CREATED, Json(admin_order(&state, id).await?)))
+}
+
+/// Cancel a shipment
+///
+/// Cancels the order's booked EasyParcel shipment. EasyParcel refunds the
+/// wallet, and the order goes back to paid, ready to book again. EasyParcel
+/// refuses (`easyparcel_rejected`) once the courier has the parcel, or more
+/// than 7 days after the collection date.
+#[utoipa::path(
+    post,
+    path = "/admin/orders/{id}/shipment/cancel",
+    tag = "admin-orders",
+    params(("id" = Uuid, Path, description = "Order id")),
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Cancelled: the order, paid again", body = AdminOrder),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+        (status = 404, response = NotFound),
+        (status = 409, description = "`no_shipment`, `easyparcel_not_configured` or `easyparcel_not_connected`",
+            body = Problem, content_type = "application/problem+json"),
+        (status = 502, description = "`easyparcel_rejected` or `easyparcel_unavailable`",
+            body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn cancel_shipment(
+    State(state): State<AppState>,
+    StaffUser(user): StaffUser,
+    Path(id): Path<Uuid>,
+) -> Result<Json<AdminOrder>, AppError> {
+    easyparcel(&state)?.cancel(id).await?;
+    tracing::info!(order_id = %id, by = %user.id, "shipment cancelled by staff");
+    Ok(Json(admin_order(&state, id).await?))
 }

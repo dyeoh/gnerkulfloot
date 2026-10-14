@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.adapter, s.status AS \"status: ShipmentStatus\", s.service_id, s.service_name, s.courier_name,\n                  s.failure, s.shipment_number, s.awb_number, s.awb_url, s.tracking_url, s.cost_amount, s.cost_currency,\n                  s.collection_date, s.tracking_status_code, s.tracking_status, s.delivered_at, u.email AS \"booked_by?\",\n                  s.booked_at, s.created_at\n           FROM shipments s LEFT JOIN users u ON u.id = s.booked_by\n           WHERE s.order_id = $1 ORDER BY s.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "adapter",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "status: ShipmentStatus",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "service_id",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "service_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "courier_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "failure",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "shipment_number",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "awb_number",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "awb_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "tracking_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "cost_amount",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 12,
+        "name": "cost_currency",
+        "type_info": "Bpchar"
+      },
+      {
+        "ordinal": 13,
+        "name": "collection_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 14,
+        "name": "tracking_status_code",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 15,
+        "name": "tracking_status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 16,
+        "name": "delivered_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 17,
+        "name": "booked_by?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "booked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 19,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "296f90de31aed442bd15a02e9ea4d464ed31c17b2429d86cb4786b3e80d51f8d"
+}

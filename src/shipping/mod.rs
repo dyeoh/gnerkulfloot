@@ -10,6 +10,7 @@ pub mod compare;
 pub mod easyparcel;
 mod flat_rate;
 pub mod settings;
+pub mod shipments;
 pub mod subdivisions;
 pub mod zones;
 

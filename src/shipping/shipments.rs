@@ -1,0 +1,128 @@
+//! Parcels booked with a carrier for an order: the record of what was booked,
+//! what it cost, its label and where it is. Shoppers see the courier and
+//! tracking; staff also see the label and the cost.
+
+use iso_currency::Currency;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::money::Money;
+
+/// Mirrors the `shipments.status` check constraint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, utoipa::ToSchema)]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum ShipmentStatus {
+    /// Asked the carrier; its answer isn't recorded yet, and the booking may
+    /// have gone through. Resolved by asking the carrier, never by booking again.
+    Booking,
+    Booked,
+    /// The carrier refused; booking again is fine.
+    Failed,
+    Cancelled,
+}
+
+/// A booked parcel, as the shopper sees it on their order.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct ShipmentView {
+    /// e.g. "J&T Express".
+    pub courier: String,
+    /// The tracking (AWB) number, once the carrier has assigned one.
+    pub tracking_number: Option<String>,
+    /// The carrier's tracking page.
+    pub tracking_url: Option<String>,
+    /// The latest tracking status, e.g. "Delivery In Transit".
+    pub status: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub delivered_at: Option<OffsetDateTime>,
+}
+
+/// A shipment as staff see it: every attempt, with the label and the cost.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct AdminShipment {
+    pub id: Uuid,
+    pub adapter: String,
+    pub status: ShipmentStatus,
+    pub service_id: String,
+    pub service_name: String,
+    pub courier_name: String,
+    /// The carrier's reason, when it refused.
+    pub failure: Option<String>,
+    pub shipment_number: Option<String>,
+    pub tracking_number: Option<String>,
+    /// The printable label (PDF).
+    pub label_url: Option<String>,
+    pub tracking_url: Option<String>,
+    /// What the carrier charged.
+    pub cost: Option<Money>,
+    /// `YYYY-MM-DD`.
+    #[schema(example = "2026-10-16")]
+    pub collection_date: String,
+    pub tracking_status_code: Option<i32>,
+    pub tracking_status: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub delivered_at: Option<OffsetDateTime>,
+    /// Email of the staff member who booked it.
+    pub booked_by: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub booked_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// Every shipment for an order, newest first.
+pub async fn for_order(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<AdminShipment>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT s.id, s.adapter, s.status AS "status: ShipmentStatus", s.service_id, s.service_name, s.courier_name,
+                  s.failure, s.shipment_number, s.awb_number, s.awb_url, s.tracking_url, s.cost_amount, s.cost_currency,
+                  s.collection_date, s.tracking_status_code, s.tracking_status, s.delivered_at, u.email AS "booked_by?",
+                  s.booked_at, s.created_at
+           FROM shipments s LEFT JOIN users u ON u.id = s.booked_by
+           WHERE s.order_id = $1 ORDER BY s.created_at DESC"#,
+        order_id
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| AdminShipment {
+            id: r.id,
+            adapter: r.adapter,
+            status: r.status,
+            service_id: r.service_id,
+            service_name: r.service_name,
+            courier_name: r.courier_name,
+            failure: r.failure,
+            shipment_number: r.shipment_number,
+            tracking_number: r.awb_number,
+            label_url: r.awb_url,
+            tracking_url: r.tracking_url,
+            cost: r
+                .cost_amount
+                .zip(r.cost_currency.as_deref().and_then(|c| Currency::from_code(c.trim())))
+                .map(|(a, c)| Money::new(a, c)),
+            collection_date: r.collection_date.to_string(),
+            tracking_status_code: r.tracking_status_code,
+            tracking_status: r.tracking_status,
+            delivered_at: r.delivered_at,
+            booked_by: r.booked_by,
+            booked_at: r.booked_at,
+            created_at: r.created_at,
+        })
+        .collect())
+}
+
+/// The order's booked shipment, as the shopper sees it.
+pub async fn current(conn: &mut PgConnection, order_id: Uuid) -> Result<Option<ShipmentView>, sqlx::Error> {
+    sqlx::query_as!(
+        ShipmentView,
+        r#"SELECT CASE WHEN service_name <> '' THEN service_name ELSE courier_name END AS "courier!",
+                  awb_number AS tracking_number, tracking_url, tracking_status AS status, delivered_at
+           FROM shipments WHERE order_id = $1 AND status = 'booked'"#,
+        order_id
+    )
+    .fetch_optional(conn)
+    .await
+}

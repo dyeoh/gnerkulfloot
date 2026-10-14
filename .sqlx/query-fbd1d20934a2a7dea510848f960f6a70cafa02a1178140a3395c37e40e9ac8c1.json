@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipments SET status = 'booked', carrier_order_number = $2, shipment_number = $3, courier_name = $4,\n               awb_number = $5, awb_url = $6, tracking_url = $7, cost_amount = $8, cost_currency = $9,\n               booked_at = now(), next_check_at = now() + interval '30 minutes', updated_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bpchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fbd1d20934a2a7dea510848f960f6a70cafa02a1178140a3395c37e40e9ac8c1"
+}

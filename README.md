@@ -111,7 +111,7 @@ Each external service is picked with an `adapter` key in its section.
 | `[storage]` | `local`, `s3` (AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO, SeaweedFS…) | ✅ |
 | `[payments]` | `hitpay` (see [Payments](#payments)), or `none` (staff mark orders paid) | ✅ |
 | `[shipping]` | `adapters = ["flat_rate"]`: rates you manage yourself (see [Checkout](#checkout-and-orders)) | ✅ |
-| `[shipping]` | `adapters = ["easyparcel"]`: live courier prices from EasyParcel (see [EasyParcel](#easyparcel)); booking and tracking are on the way | 🚧 |
+| `[shipping]` | `adapters = ["easyparcel"]`: live courier prices and booking with labels through EasyParcel (see [EasyParcel](#easyparcel)); tracking is on the way | 🚧 |
 | `[auth.sign_in_with.<id>]` | `oidc` (Google, Microsoft, Keycloak…), `apple`, `github` (see [Sign in with…](#sign-in-with-google-apple-or-github)) | ✅ |
 | `[mail.transactional]` | `smtp` (Google Workspace, SES, Brevo…, see [Email](#email)), `log` (development) | ✅ |
 | `[mail.marketing]` | `smtp` | planned |
@@ -569,6 +569,27 @@ cheapest flat rate next to the cheapest EasyParcel courier (and what checkout
 would charge after the markup) for major towns at 0.3–5 kg, from the
 ship-from address. `--weights 500,2000` and `--to 50450:Kuala Lumpur,88000:Sabah`
 change the grid. With Docker: `docker compose exec app gnerkulfloot shipping compare`.
+
+**5. Book shipments** (staff). Booking **charges the EasyParcel wallet**, so
+it only happens when staff ask:
+
+| Endpoint | What |
+|---|---|
+| `GET /v1/admin/orders/{id}/shipment/quotes` | the services you could book for this order, at cost, cheapest first; `chosen_at_checkout` marks the shopper's pick |
+| `POST /v1/admin/orders/{id}/shipment` | book: `{"service_id"?, "collection_date"?}`. Defaults to the shopper's EasyParcel choice (required if they picked a flat rate) and tomorrow. Returns the order with `shipments[0].label_url` (the PDF to print), `tracking_number` and `cost`, and marks it sent. Send an `Idempotency-Key` to retry safely. |
+| `POST /v1/admin/orders/{id}/shipment/cancel` | cancel: EasyParcel refunds the wallet and the order is paid again. Refused once the courier has it, or 7 days after the collection date. |
+
+The shopper's order shows `shipment` (courier, `tracking_number`,
+`tracking_url`) and they're emailed it; labels and costs are only for staff.
+The ship-from address needs a name, phone, address and city as well as a
+postcode and state for the label.
+
+An order has at most one live shipment, enforced by the database, so a double
+click or two people booking at once can't pay twice. If EasyParcel's answer
+is lost (a timeout), the booking answers `booking_unconfirmed` and stays
+pending, without being booked again, until EasyParcel says what happened.
+Refusals (`easyparcel_rejected` with EasyParcel's reason,
+`insufficient_balance`) can be retried.
 
 ### Buying (shoppers)
 

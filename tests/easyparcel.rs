@@ -16,10 +16,11 @@ use axum::{
     routing::{get, post},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use common::{admin_token, send};
+use common::{admin_token, send, send_with_headers};
 use gnerkulfloot::{
     config::{Config, EasyParcelConfig},
     state::AppState,
+    worker,
 };
 use reqwest::Url;
 use serde_json::{Value, json};
@@ -44,7 +45,29 @@ struct Books {
     quotes: Quotes,
     /// Quotation requests received, newest last.
     quote_requests: Vec<Value>,
+    /// How booking behaves, and the bookings received.
+    submits: Submits,
+    submit_requests: Vec<Value>,
+    /// Whether cancelling succeeds, and the cancellations received.
+    cancel_refused: bool,
+    cancel_requests: Vec<Value>,
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Submits {
+    /// The recorded sandbox booking, with a fresh shipment number each time.
+    #[default]
+    Booked,
+    /// EasyParcel refuses this shipment.
+    Refused,
+    /// Not enough wallet credit.
+    NoCredit,
+    /// HTTP 500: whether it booked is unknown.
+    Down,
+}
+
+const SUBMITTED: &str = include_str!("fixtures/easyparcel/submit_orders.json");
+const CANCEL_REFUSED: &str = include_str!("fixtures/easyparcel/cancel_refused.json");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Quotes {
@@ -80,6 +103,8 @@ impl FakeEasyParcel {
             .route("/oauth/token", post(token))
             .route("/open_api/2026-09/wallet", get(wallet))
             .route("/open_api/2026-09/shipment/quotations", post(quotations))
+            .route("/open_api/2026-09/shipment/submit_orders", post(submit_orders))
+            .route("/open_api/2026-09/shipment/cancel", post(cancel))
             .with_state(fake.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         fake
@@ -103,6 +128,66 @@ impl FakeEasyParcel {
     fn set_quotes(&self, mode: Quotes) {
         self.books.lock().unwrap().quotes = mode;
     }
+}
+
+async fn submit_orders(
+    State(fake): State<FakeEasyParcel>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    if !authorized(&fake, &headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"status_code": 401, "message": "Invalid access token"})),
+        );
+    }
+    let (mode, n) = {
+        let mut b = fake.books.lock().unwrap();
+        b.submit_requests.push(body);
+        (b.submits, b.submit_requests.len())
+    };
+    let refused = |reason: &str| {
+        json!({"status_code": 200, "message": "0 request success, 1 request error.", "data": [
+            {"order_details": null, "shipments": [{"status": "error", "errors": [reason]}]}]})
+    };
+    match mode {
+        Submits::Booked => {
+            let text = SUBMITTED.replace("ES-2610-KAKWV", &format!("ES-TEST-{n}"));
+            (StatusCode::OK, Json(serde_json::from_str(&text).unwrap()))
+        }
+        Submits::Refused => (StatusCode::OK, Json(refused("Receiver postcode is not serviceable"))),
+        Submits::NoCredit => (StatusCode::OK, Json(refused("Insufficient credit balance"))),
+        Submits::Down => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"message": "oops"}))),
+    }
+}
+
+async fn cancel(
+    State(fake): State<FakeEasyParcel>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    if !authorized(&fake, &headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"status_code": 401, "message": "Invalid access token"})),
+        );
+    }
+    let refused = {
+        let mut b = fake.books.lock().unwrap();
+        let number = body["cancel_list"][0]["shipment_number"].clone();
+        b.cancel_requests.push(body);
+        if !b.cancel_refused {
+            return (
+                StatusCode::OK,
+                Json(
+                    json!({"status_code": 200, "message": "1 requests success, 0 request error.",
+                "data": [{"status": "success", "message": "Shipment Cancelled", "shipment_number": number}]}),
+                ),
+            );
+        }
+        serde_json::from_str::<Value>(CANCEL_REFUSED).unwrap()
+    };
+    (StatusCode::OK, Json(refused))
 }
 
 fn authorized(fake: &FakeEasyParcel, headers: &HeaderMap) -> bool {
@@ -493,6 +578,7 @@ struct Shop {
     admin: String,
     sku: String,
     fake: FakeEasyParcel,
+    log: gnerkulfloot::mail::Log,
 }
 
 /// A connected shop quoting with EasyParcel and flat rates, shipping from Kuching.
@@ -504,7 +590,9 @@ async fn shop(db: PgPool, timeout_secs: u64) -> Shop {
         gnerkulfloot::config::ShippingAdapterKind::FlatRate,
     ];
     config.shipping.easyparcel.as_mut().unwrap().quote_timeout_secs = timeout_secs;
-    let state = AppState::new(db.clone(), config).unwrap();
+    let mut state = AppState::new(db.clone(), config).unwrap();
+    let log = gnerkulfloot::mail::Log::new("shop@shop.test".into());
+    state.mail = Arc::new(log.clone());
     let app = common::router_for(state.clone());
     let admin = admin_token(&app, &db).await;
     connect(&app, &admin, &fake).await;
@@ -515,6 +603,7 @@ async fn shop(db: PgPool, timeout_secs: u64) -> Shop {
         admin,
         sku,
         fake,
+        log,
     };
     set(&s, json!({})).await;
     s
@@ -776,4 +865,345 @@ async fn compare_prints_flat_rates_against_couriers(db: PgPool) {
         table.contains("Kuala Lumpur") && table.contains("16.75") && table.contains("-8.75"),
         "{table}"
     );
+}
+
+// --- Booking -----------------------------------------------------------------
+
+struct Placed {
+    id: String,
+    /// The guest's order access token.
+    token: String,
+}
+
+/// A paid order to Kuala Lumpur, shipped with `option` (an option id from checkout).
+async fn paid_order(s: &Shop, option: &str) -> Placed {
+    let res = send(&s.app, "POST", "/v1/orders", None, Some(json!({
+        "email": "siti@example.com", "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 2}],
+        "shipping_option_id": option,
+        "shipping_address": {"name": "Siti Aminah", "line1": "1 Jalan Ampang", "line2": "Unit 3", "city": "Kuala Lumpur",
+                             "state": "Kuala Lumpur", "postcode": "50450", "country": "MY", "phone": "012-345 6789"},
+    }))).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    let id = res.json["order"]["id"].as_str().unwrap().to_owned();
+    let paid = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/mark-paid"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(paid.status, StatusCode::OK, "{:?}", paid.json);
+    Placed {
+        id,
+        token: res.json["access_token"].as_str().unwrap().to_owned(),
+    }
+}
+
+async fn book(s: &Shop, order: &str, body: Value) -> common::Res {
+    send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{order}/shipment"),
+        Some(&s.admin),
+        Some(body),
+    )
+    .await
+}
+
+fn submits(s: &Shop) -> Vec<Value> {
+    s.fake.books.lock().unwrap().submit_requests.clone()
+}
+
+#[sqlx::test]
+async fn staff_book_the_shoppers_courier_and_get_the_label(db: PgPool) {
+    let s = shop(db, 5).await;
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+
+    let res = book(&s, &order.id, json!({"collection_date": "2099-01-02"})).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    assert_eq!(res.json["status"], "fulfilled", "booking marks the order sent");
+    let shipment = &res.json["shipments"][0];
+    assert_eq!(shipment["status"], "booked");
+    assert_eq!(shipment["service_id"], "EP-CS050");
+    assert_eq!(shipment["shipment_number"], "ES-TEST-1");
+    assert_eq!(shipment["tracking_number"], "EPSAMPLE17919530427797680350");
+    assert!(shipment["label_url"].as_str().unwrap().contains("/label/"));
+    assert_eq!(shipment["cost"], json!({"amount": 604, "currency": "MYR"}));
+    assert_eq!(shipment["booked_by"], "admin@shop.test");
+
+    // What EasyParcel was asked for.
+    let sent = &submits(&s)[0]["shipment"][0];
+    assert_eq!(sent["service_id"], "EP-CS050");
+    assert_eq!(sent["collection_date"], "2099-01-02");
+    assert_eq!(sent["reference"], order.id.as_str());
+    assert_eq!(sent["feature"], json!({}), "no paid extras");
+    assert_eq!(sent["sender"]["postcode"], "93000");
+    assert_eq!(
+        (
+            sent["sender"]["phone_number_country_code"].as_str(),
+            sent["sender"]["phone_number"].as_str()
+        ),
+        (Some("60"), Some("82123456"))
+    );
+    assert_eq!(
+        (
+            sent["receiver"]["phone_number"].as_str(),
+            sent["receiver"]["address_2"].as_str()
+        ),
+        (Some("123456789"), Some("Unit 3"))
+    );
+    assert_eq!(sent["item"][0]["content"], "Kuih Lapis (Box of 10)");
+    assert_eq!(sent["item"][0]["quantity"], 2);
+    assert_eq!(sent["item"][0]["value"], 10.0);
+
+    // The shopper sees the courier and tracking, not the label or the cost.
+    let mine = send_with_headers(
+        &s.app,
+        "GET",
+        &format!("/v1/orders/{}", order.id),
+        &[("x-order-token", &order.token)],
+        None,
+    )
+    .await;
+    assert_eq!(mine.status, StatusCode::OK, "{:?}", mine.json);
+    assert_eq!(mine.json["shipment"]["courier"], "J&T Express");
+    assert_eq!(mine.json["shipment"]["tracking_number"], "EPSAMPLE17919530427797680350");
+    assert!(
+        mine.json.get("shipments").is_none() && !mine.json.to_string().contains("label"),
+        "{}",
+        mine.json
+    );
+
+    // And gets an email with it.
+    worker::run_jobs(&s.state).await;
+    let shipped = s
+        .log
+        .outbox()
+        .into_iter()
+        .find(|e| e.subject.contains("is on its way"))
+        .expect("a shipped email");
+    assert!(
+        shipped.text.contains("J&T Express") && shipped.text.contains("EPSAMPLE17919530427797680350"),
+        "{}",
+        shipped.text
+    );
+}
+
+#[sqlx::test]
+async fn an_order_is_only_ever_booked_once(db: PgPool) {
+    let s = shop(db, 5).await;
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+    let attempts = (0..6).map(|_| {
+        let (app, admin, id) = (s.app.clone(), s.admin.clone(), order.id.clone());
+        tokio::spawn(async move {
+            send(
+                &app,
+                "POST",
+                &format!("/v1/admin/orders/{id}/shipment"),
+                Some(&admin),
+                Some(json!({})),
+            )
+            .await
+        })
+    });
+    let mut created = 0;
+    for res in futures_join(attempts).await {
+        match res.status {
+            StatusCode::CREATED => created += 1,
+            StatusCode::CONFLICT => assert!(
+                ["already_booked", "not_paid"].contains(&res.json["code"].as_str().unwrap()),
+                "{:?}",
+                res.json
+            ),
+            other => panic!("{other}: {:?}", res.json),
+        }
+    }
+    assert_eq!(created, 1);
+    assert_eq!(submits(&s).len(), 1, "EasyParcel charged once");
+
+    // A retry with the same Idempotency-Key does nothing more.
+    let other = paid_order(&s, "easyparcel:EP-CS050").await;
+    for _ in 0..2 {
+        let res = send_with_headers(
+            &s.app,
+            "POST",
+            &format!("/v1/admin/orders/{}/shipment", other.id),
+            &[
+                ("authorization", &format!("Bearer {}", s.admin)),
+                ("idempotency-key", "book-1"),
+            ],
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    }
+    assert_eq!(submits(&s).len(), 2);
+}
+
+#[sqlx::test]
+async fn only_paid_orders_with_a_service_and_an_origin(db: PgPool) {
+    let s = shop(db.clone(), 5).await;
+    let unpaid = send(&s.app, "POST", "/v1/orders", None, Some(json!({
+        "email": "siti@example.com", "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+        "shipping_option_id": "easyparcel:EP-CS050",
+        "shipping_address": {"name": "Siti", "line1": "1 Jalan Ampang", "city": "Kuala Lumpur", "state": "Kuala Lumpur",
+                             "postcode": "50450", "country": "MY", "phone": "0123456789"},
+    }))).await;
+    let res = book(&s, unpaid.json["order"]["id"].as_str().unwrap(), json!({})).await;
+    assert_eq!(res.json["code"], "not_paid");
+
+    // The shopper picked a flat rate: staff choose the courier.
+    let flat_option = options(&s, "Kuala Lumpur", "50450")
+        .await
+        .into_iter()
+        .find(|(id, _)| id.starts_with("flat_rate:"))
+        .unwrap()
+        .0;
+    let flat = paid_order(&s, &flat_option).await;
+    assert_eq!(book(&s, &flat.id, json!({})).await.json["code"], "service_required");
+    let quotes = send(
+        &s.app,
+        "GET",
+        &format!("/v1/admin/orders/{}/shipment/quotes", flat.id),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(quotes.json[0]["service_id"], "EP-CS05R", "{:?}", quotes.json);
+    assert_eq!(quotes.json[0]["cost"]["amount"], 1675);
+    assert!(
+        quotes
+            .json
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|q| q["chosen_at_checkout"] == false)
+    );
+
+    assert_eq!(
+        book(
+            &s,
+            &flat.id,
+            json!({"service_id": "EP-CS05R", "collection_date": "yesterday"})
+        )
+        .await
+        .json["code"],
+        "invalid_collection_date"
+    );
+    sqlx::query!("UPDATE shipping_settings SET origin_phone = ''")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        book(&s, &flat.id, json!({"service_id": "EP-CS05R"})).await.json["code"],
+        "origin_incomplete"
+    );
+    set(&s, json!({})).await;
+    assert_eq!(
+        book(&s, &flat.id, json!({"service_id": "EP-CS05R"})).await.status,
+        StatusCode::CREATED
+    );
+    assert!(submits(&s).len() == 1, "only the last one reached EasyParcel");
+}
+
+#[sqlx::test]
+async fn refusals_can_be_retried_but_a_lost_answer_is_not_booked_again(db: PgPool) {
+    let s = shop(db, 5).await;
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+
+    s.fake.books.lock().unwrap().submits = Submits::Refused;
+    let res = book(&s, &order.id, json!({})).await;
+    assert_eq!(
+        (res.status, res.json["code"].as_str()),
+        (StatusCode::BAD_GATEWAY, Some("easyparcel_rejected")),
+        "{:?}",
+        res.json
+    );
+    assert!(res.json["detail"].as_str().unwrap().contains("not serviceable"));
+
+    s.fake.books.lock().unwrap().submits = Submits::NoCredit;
+    assert_eq!(
+        book(&s, &order.id, json!({})).await.json["code"],
+        "insufficient_balance"
+    );
+
+    s.fake.books.lock().unwrap().submits = Submits::Booked;
+    let res = book(&s, &order.id, json!({})).await;
+    assert_eq!(res.status, StatusCode::CREATED);
+    let statuses: Vec<_> = res.json["shipments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["status"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        statuses,
+        ["booked", "failed", "failed"],
+        "newest first, with the refusals kept"
+    );
+
+    // EasyParcel's answer is lost: it may have booked, so nobody books again.
+    let lost = paid_order(&s, "easyparcel:EP-CS050").await;
+    s.fake.books.lock().unwrap().submits = Submits::Down;
+    assert_eq!(book(&s, &lost.id, json!({})).await.json["code"], "booking_unconfirmed");
+    s.fake.books.lock().unwrap().submits = Submits::Booked;
+    assert_eq!(book(&s, &lost.id, json!({})).await.json["code"], "already_booked");
+}
+
+#[sqlx::test]
+async fn cancelling_refunds_and_reopens_the_order(db: PgPool) {
+    let s = shop(db, 5).await;
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+    assert_eq!(book(&s, &order.id, json!({})).await.status, StatusCode::CREATED);
+
+    s.fake.books.lock().unwrap().cancel_refused = true;
+    let res = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{}/shipment/cancel", order.id),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(res.json["code"], "easyparcel_rejected");
+    assert!(
+        res.json["detail"].as_str().unwrap().contains("Already Delivered"),
+        "{:?}",
+        res.json
+    );
+
+    s.fake.books.lock().unwrap().cancel_refused = false;
+    let res = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{}/shipment/cancel", order.id),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    assert_eq!(res.json["status"], "paid");
+    assert_eq!(res.json["shipments"][0]["status"], "cancelled");
+    assert_eq!(res.json["shipment"], Value::Null);
+    let asked = s.fake.books.lock().unwrap().cancel_requests.clone();
+    assert_eq!(asked.last().unwrap()["cancel_list"][0]["shipment_number"], "ES-TEST-1");
+
+    // Booked again, with a new shipment.
+    assert_eq!(
+        book(&s, &order.id, json!({})).await.json["shipments"][0]["shipment_number"],
+        "ES-TEST-2"
+    );
+    let none = send(
+        &s.app,
+        "POST",
+        &format!(
+            "/v1/admin/orders/{}/shipment/cancel",
+            paid_order(&s, "easyparcel:EP-CS050").await.id
+        ),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(none.json["code"], "no_shipment");
 }

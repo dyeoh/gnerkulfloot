@@ -21,7 +21,10 @@ use crate::{
     jobs::{self, Job},
     mail::OrderEmail,
     money::Money,
-    shipping::ShippingOption,
+    shipping::{
+        ShippingOption,
+        shipments::{self, ShipmentView},
+    },
 };
 
 const IDEMPOTENCY_SCOPE: &str = "orders";
@@ -84,6 +87,8 @@ pub struct OrderView {
     pub fulfilled_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The parcel booked with a carrier, once there is one: courier and tracking.
+    pub shipment: Option<ShipmentView>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -356,6 +361,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<OrderView, Checko
     })
     .collect();
 
+    let shipment = shipments::current(&mut *conn, id).await?;
     let corrupt = |what: &str| CheckoutError::InvalidState(format!("order {id} has an unreadable {what}"));
     Ok(OrderView {
         id: o.id,
@@ -381,6 +387,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<OrderView, Checko
         cancelled_at: o.cancelled_at,
         fulfilled_at: o.fulfilled_at,
         created_at: o.created_at,
+        shipment,
     })
 }
 
