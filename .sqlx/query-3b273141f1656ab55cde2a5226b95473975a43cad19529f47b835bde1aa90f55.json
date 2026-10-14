@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, CASE WHEN service_name <> '' THEN service_name ELSE courier_name END AS \"courier!\",\n                  awb_number, tracking_url, tracking_status, delivered_at\n           FROM shipments WHERE order_id = $1 AND status = 'booked'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "courier!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "awb_number",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "tracking_url",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "tracking_status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "delivered_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "3b273141f1656ab55cde2a5226b95473975a43cad19529f47b835bde1aa90f55"
+}

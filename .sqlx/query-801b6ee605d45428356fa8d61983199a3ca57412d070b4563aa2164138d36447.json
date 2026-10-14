@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipments SET updated_at = now()\n             WHERE id IN (\n                 SELECT id FROM shipments\n                 WHERE adapter = 'easyparcel' AND status = 'booking' AND updated_at < now() - interval '5 minutes'\n                 LIMIT 20 FOR UPDATE SKIP LOCKED\n             )\n             RETURNING id, order_id, created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "order_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "801b6ee605d45428356fa8d61983199a3ca57412d070b4563aa2164138d36447"
+}

@@ -27,6 +27,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_easyparcel, disconnect_easyparcel))
         .routes(routes!(connect_easyparcel))
+        .routes(routes!(easyparcel_webhook))
 }
 
 /// EasyParcel's callback; mounted behind the strict "auth" rate limit, since it trades a one-time code.
@@ -184,4 +185,29 @@ async fn easyparcel_callback(
 ) -> Result<Redirect, AppError> {
     let url = configured(&state)?.finish_connect(params).await?;
     Ok(Redirect::to(&url))
+}
+
+/// EasyParcel webhook
+///
+/// Register `{server.public_url}/v1/shipping/easyparcel/webhook` in your app's
+/// Webhook settings in EasyParcel's Developer Hub, for the shipment status,
+/// AWB and tracking topics. EasyParcel doesn't sign webhooks, so this only
+/// makes the shop ask EasyParcel about that shipment within a minute; nothing
+/// in the body is trusted. Always answers 200. Without it, shipments are still
+/// checked every half hour.
+#[utoipa::path(
+    post,
+    path = "/shipping/easyparcel/webhook",
+    tag = "shipping",
+    request_body(content = Object, description = "EasyParcel's event; only `shipment_number` / `awb_number` are read"),
+    responses((status = 200, description = "Noted")),
+)]
+async fn easyparcel_webhook(
+    State(state): State<AppState>,
+    body: Option<Json<serde_json::Value>>,
+) -> Result<StatusCode, AppError> {
+    if let (Some(ep), Some(Json(body))) = (&state.easyparcel, body) {
+        ep.webhook_hint(&body).await?;
+    }
+    Ok(StatusCode::OK)
 }

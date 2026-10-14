@@ -111,6 +111,18 @@ impl From<BookingError> for crate::error::AppError {
     }
 }
 
+/// What EasyParcel confirmed about a booking.
+pub(super) struct Booked {
+    pub carrier_order_number: Option<String>,
+    pub shipment_number: Option<String>,
+    pub courier_name: String,
+    pub awb_number: Option<String>,
+    pub awb_url: Option<String>,
+    pub tracking_url: Option<String>,
+    /// Unknown when a lost answer is recovered from EasyParcel's shipment details.
+    pub cost: Option<Money>,
+}
+
 #[derive(Deserialize)]
 struct SubmitResult {
     #[serde(default)]
@@ -359,6 +371,27 @@ impl EasyParcel {
             .and_then(|p| Currency::from_code(&p.currency_code).map(|c| (p, c)))
             .map(|(p, c)| amount(&p.total_paid_amount, c))
             .transpose()?;
+        self.record_booked(
+            shipment_id,
+            order_id,
+            Booked {
+                carrier_order_number: order_number,
+                shipment_number: s.shipment_number,
+                courier_name: s.courier.unwrap_or_default(),
+                awb_number: s.awb_number,
+                awb_url: s.awb_url,
+                tracking_url: s.tracking_url,
+                cost,
+            },
+        )
+        .await?;
+        tracing::info!(order_id = %order_id, shipment_id = %shipment_id, "EasyParcel shipment booked");
+        Ok(())
+    }
+
+    /// Records a booking EasyParcel confirmed: the shipment is booked, the
+    /// order sent, and the shopper emailed once there's a tracking number.
+    pub(super) async fn record_booked(&self, shipment_id: Uuid, order_id: Uuid, b: Booked) -> Result<(), sqlx::Error> {
         let mut tx = self.db.begin().await?;
         sqlx::query!(
             "UPDATE shipments SET status = 'booked', carrier_order_number = $2, shipment_number = $3, courier_name = $4,
@@ -366,14 +399,14 @@ impl EasyParcel {
                booked_at = now(), next_check_at = now() + interval '30 minutes', updated_at = now()
              WHERE id = $1",
             shipment_id,
-            order_number,
-            s.shipment_number,
-            s.courier.unwrap_or_default(),
-            s.awb_number,
-            s.awb_url,
-            s.tracking_url,
-            cost.map(|c| c.amount),
-            cost.map(|c| c.currency.code()),
+            b.carrier_order_number,
+            b.shipment_number,
+            b.courier_name,
+            b.awb_number,
+            b.awb_url,
+            b.tracking_url,
+            b.cost.map(|c| c.amount),
+            b.cost.map(|c| c.currency.code()),
         )
         .execute(&mut *tx)
         .await?;
@@ -383,7 +416,7 @@ impl EasyParcel {
         )
         .execute(&mut *tx)
         .await?;
-        if s.awb_number.is_some() {
+        if b.awb_number.is_some() {
             jobs::enqueue(
                 &mut tx,
                 &Job::OrderEmail {
@@ -393,9 +426,7 @@ impl EasyParcel {
             )
             .await?;
         }
-        tx.commit().await?;
-        tracing::info!(order_id = %order_id, shipment_id = %shipment_id, "EasyParcel shipment booked");
-        Ok(())
+        tx.commit().await
     }
 
     async fn fail(&self, shipment_id: Uuid, why: &str) -> Result<(), sqlx::Error> {

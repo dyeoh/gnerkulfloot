@@ -144,6 +144,19 @@ phone notifications, or screen-scraping apps are all off the table. They break
 silently when the wording changes, and they're easy to spoof. A payment is
 confirmed by a person or by an authenticated API, nothing else.
 
+### Shipping bookings and tracking
+Booking a parcel with EasyParcel charges the shop's wallet, so it follows the
+same rules as payments:
+
+- **Only when staff ask**, never as a job. A `booking` row is written before the
+  carrier is called, and a partial unique index allows one live shipment per
+  order, so a double click or two people at once can't pay twice.
+- **A lost answer is resolved by asking**, never by booking again: the row stays
+  `booking` until the sweep finds the shipment at the carrier (by the order id
+  sent as its reference) or gives up after half an hour.
+- **Webhooks are hints.** EasyParcel doesn't sign them, so one only brings the
+  shipment's next check forward; tracking is recorded from the carrier's API.
+
 ### Tax
 Tax is resolved in order:
 

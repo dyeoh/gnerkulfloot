@@ -51,6 +51,29 @@ struct Books {
     /// Whether cancelling succeeds, and the cancellations received.
     cancel_refused: bool,
     cancel_requests: Vec<Value>,
+    /// The shipments booked here, oldest first.
+    parcels: Vec<Parcel>,
+}
+
+/// A shipment the fake has booked, and where it is.
+#[derive(Clone)]
+struct Parcel {
+    number: String,
+    awb: Option<String>,
+    reference: String,
+    /// (status code, when), oldest first; the last is the current status.
+    log: Vec<(i32, &'static str)>,
+}
+
+fn status_text(code: i32) -> &'static str {
+    match code {
+        2 => "To Be Collected",
+        3 => "Collected",
+        4 => "Delivery In Transit",
+        5 => "Delivered",
+        7 => "Schedule In Arrangement",
+        _ => "On Hold",
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -62,8 +85,12 @@ enum Submits {
     Refused,
     /// Not enough wallet credit.
     NoCredit,
-    /// HTTP 500: whether it booked is unknown.
+    /// HTTP 500, and nothing was booked.
     Down,
+    /// Booked, but the answer never arrives (HTTP 500).
+    LostAnswer,
+    /// Booked, with no tracking number assigned yet.
+    NoAwbYet,
 }
 
 const SUBMITTED: &str = include_str!("fixtures/easyparcel/submit_orders.json");
@@ -105,6 +132,9 @@ impl FakeEasyParcel {
             .route("/open_api/2026-09/shipment/quotations", post(quotations))
             .route("/open_api/2026-09/shipment/submit_orders", post(submit_orders))
             .route("/open_api/2026-09/shipment/cancel", post(cancel))
+            .route("/open_api/2026-09/shipment/details", post(details))
+            .route("/open_api/2026-09/shipment/tracking_status", post(tracking_status))
+            .route("/open_api/2026-09/shipment/list", post(list))
             .with_state(fake.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         fake
@@ -143,18 +173,37 @@ async fn submit_orders(
     }
     let (mode, n) = {
         let mut b = fake.books.lock().unwrap();
+        let reference = body["shipment"][0]["reference"].as_str().unwrap_or_default().to_owned();
         b.submit_requests.push(body);
-        (b.submits, b.submit_requests.len())
+        let n = b.submit_requests.len();
+        if matches!(b.submits, Submits::Booked | Submits::LostAnswer | Submits::NoAwbYet) {
+            let awb = (b.submits != Submits::NoAwbYet).then(|| format!("EPTEST{n}"));
+            b.parcels.push(Parcel {
+                number: format!("ES-TEST-{n}"),
+                awb,
+                reference,
+                log: vec![(7, "2026-10-14T04:44:02.786Z")],
+            });
+        }
+        (b.submits, n)
     };
     let refused = |reason: &str| {
         json!({"status_code": 200, "message": "0 request success, 1 request error.", "data": [
             {"order_details": null, "shipments": [{"status": "error", "errors": [reason]}]}]})
     };
     match mode {
-        Submits::Booked => {
-            let text = SUBMITTED.replace("ES-2610-KAKWV", &format!("ES-TEST-{n}"));
+        Submits::Booked | Submits::NoAwbYet => {
+            let mut text = SUBMITTED.replace("ES-2610-KAKWV", &format!("ES-TEST-{n}"));
+            if mode == Submits::NoAwbYet {
+                text = text.replace("\"EPSAMPLE17919530427797680350\"", "null");
+            }
+            let text = text.replace("EPSAMPLE17919530427797680350", &format!("EPTEST{n}"));
             (StatusCode::OK, Json(serde_json::from_str(&text).unwrap()))
         }
+        Submits::LostAnswer => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"message": "gateway timeout"})),
+        ),
         Submits::Refused => (StatusCode::OK, Json(refused("Receiver postcode is not serviceable"))),
         Submits::NoCredit => (StatusCode::OK, Json(refused("Insufficient credit balance"))),
         Submits::Down => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"message": "oops"}))),
@@ -188,6 +237,96 @@ async fn cancel(
         serde_json::from_str::<Value>(CANCEL_REFUSED).unwrap()
     };
     (StatusCode::OK, Json(refused))
+}
+
+async fn details(
+    State(fake): State<FakeEasyParcel>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    if !authorized(&fake, &headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"status_code": 401, "message": "Invalid access token"})),
+        );
+    }
+    let b = fake.books.lock().unwrap();
+    let number = body["shipment_number"].as_str().unwrap_or_default();
+    let Some(p) = b.parcels.iter().find(|p| p.number == number) else {
+        // As EasyParcel does: HTTP 200, the refusal inside.
+        return (
+            StatusCode::OK,
+            Json(
+                json!({"status_code": 400, "message": format!("No Order with shipment_number {number} found from this account"), "data": []}),
+            ),
+        );
+    };
+    let code = p.log.last().unwrap().0;
+    (
+        StatusCode::OK,
+        Json(json!({"status_code": 200, "message": "success", "data": [{
+            "shipment_number": p.number, "order_number": "EI-TEST",
+            "shipment_details": {"shipment_status_code": code, "shipment_status": status_text(code), "awb_number": p.awb,
+                "awb_url": p.awb.as_ref().map(|_| format!("https://app.easyparcel.com/label/{}", p.number)),
+                "tracking_url": p.awb.as_ref().map(|a| format!("https://app.easyparcel.com/tools/easytrack/details?awb={a}")),
+                "reference": p.reference},
+            "courier": {"courier_name": "J&T Express (Malaysia) Sdn. Bhd.", "service_id": "EP-CS050"},
+        }]})),
+    )
+}
+
+async fn tracking_status(
+    State(fake): State<FakeEasyParcel>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
+    if !authorized(&fake, &headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"status_code": 401, "message": "Invalid access token"})),
+        );
+    }
+    let b = fake.books.lock().unwrap();
+    let results: Vec<Value> = body["awb_numbers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|awb| match b.parcels.iter().find(|p| p.awb.as_deref() == awb.as_str()) {
+            None => json!({"awb_number": awb, "status": "not_found", "message": "AWB number not found"}),
+            Some(p) => {
+                let (code, at) = *p.log.last().unwrap();
+                json!({"status": "success", "awb_number": awb, "shipment_number": p.number,
+                    "latest_shipment_status_code": code, "latest_tracking_status": status_text(code), "latest_event_date": at,
+                    "status_log": p.log.iter().map(|(c, at)| json!({"event_date": at, "shipment_status_code": c,
+                        "tracking_status": status_text(*c), "location": if *c == 4 { json!("Kuching hub") } else { Value::Null }})).collect::<Vec<_>>()})
+            }
+        })
+        .collect();
+    (
+        StatusCode::OK,
+        Json(json!({"status_code": 200, "message": "ok", "data": {"results": results}})),
+    )
+}
+
+async fn list(State(fake): State<FakeEasyParcel>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
+    if !authorized(&fake, &headers) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"status_code": 401, "message": "Invalid access token"})),
+        );
+    }
+    let b = fake.books.lock().unwrap();
+    // Like EasyParcel's: newest first, and no reference.
+    let data: Vec<Value> = b
+        .parcels
+        .iter()
+        .rev()
+        .map(|p| json!({"shipment_number": p.number, "awb_number": p.awb}))
+        .collect();
+    (
+        StatusCode::OK,
+        Json(json!({"status_code": 200, "message": "success", "data": data, "pagination": {"has_more": false}})),
+    )
 }
 
 fn authorized(fake: &FakeEasyParcel, headers: &HeaderMap) -> bool {
@@ -927,7 +1066,7 @@ async fn staff_book_the_shoppers_courier_and_get_the_label(db: PgPool) {
     assert_eq!(shipment["status"], "booked");
     assert_eq!(shipment["service_id"], "EP-CS050");
     assert_eq!(shipment["shipment_number"], "ES-TEST-1");
-    assert_eq!(shipment["tracking_number"], "EPSAMPLE17919530427797680350");
+    assert_eq!(shipment["tracking_number"], "EPTEST1");
     assert!(shipment["label_url"].as_str().unwrap().contains("/label/"));
     assert_eq!(shipment["cost"], json!({"amount": 604, "currency": "MYR"}));
     assert_eq!(shipment["booked_by"], "admin@shop.test");
@@ -968,7 +1107,7 @@ async fn staff_book_the_shoppers_courier_and_get_the_label(db: PgPool) {
     .await;
     assert_eq!(mine.status, StatusCode::OK, "{:?}", mine.json);
     assert_eq!(mine.json["shipment"]["courier"], "J&T Express");
-    assert_eq!(mine.json["shipment"]["tracking_number"], "EPSAMPLE17919530427797680350");
+    assert_eq!(mine.json["shipment"]["tracking_number"], "EPTEST1");
     assert!(
         mine.json.get("shipments").is_none() && !mine.json.to_string().contains("label"),
         "{}",
@@ -984,7 +1123,7 @@ async fn staff_book_the_shoppers_courier_and_get_the_label(db: PgPool) {
         .find(|e| e.subject.contains("is on its way"))
         .expect("a shipped email");
     assert!(
-        shipped.text.contains("J&T Express") && shipped.text.contains("EPSAMPLE17919530427797680350"),
+        shipped.text.contains("J&T Express") && shipped.text.contains("EPTEST1"),
         "{}",
         shipped.text
     );
@@ -1206,4 +1345,157 @@ async fn cancelling_refunds_and_reopens_the_order(db: PgPool) {
     )
     .await;
     assert_eq!(none.json["code"], "no_shipment");
+}
+
+// --- Tracking ----------------------------------------------------------------
+
+/// Moves a booked parcel along at the fake EasyParcel.
+fn progress(s: &Shop, number: &str, code: i32, at: &'static str) {
+    let mut b = s.fake.books.lock().unwrap();
+    b.parcels
+        .iter_mut()
+        .find(|p| p.number == number)
+        .unwrap()
+        .log
+        .push((code, at));
+}
+
+async fn sweep(s: &Shop) -> usize {
+    s.state.easyparcel.as_ref().unwrap().refresh_due().await.unwrap()
+}
+
+async fn webhook(s: &Shop, body: Value) {
+    let res = send(&s.app, "POST", "/v1/shipping/easyparcel/webhook", None, Some(body)).await;
+    assert_eq!(res.status, StatusCode::OK);
+}
+
+async fn shopper_view(s: &Shop, order: &Placed) -> Value {
+    let res = send_with_headers(
+        &s.app,
+        "GET",
+        &format!("/v1/orders/{}", order.id),
+        &[("x-order-token", &order.token)],
+        None,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    res.json["shipment"].clone()
+}
+
+#[sqlx::test]
+async fn shipments_are_tracked_until_delivered_and_webhooks_are_only_hints(db: PgPool) {
+    let s = shop(db.clone(), 5).await;
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+    book(&s, &order.id, json!({})).await;
+    assert_eq!(sweep(&s).await, 0, "first check is half an hour after booking");
+
+    // A webhook claims it's delivered. Unsigned, so it only makes us ask.
+    progress(&s, "ES-TEST-1", 4, "2026-10-15T09:00:00Z");
+    webhook(&s, json!({"topic": "shipment.status.update", "data": {"shipment_number": "ES-TEST-1", "shipment_status_code": 5, "shipment_status": "Delivered"}})).await;
+    assert_eq!(sweep(&s).await, 1);
+    let view = shopper_view(&s, &order).await;
+    assert_eq!(
+        view["status"], "Delivery In Transit",
+        "what EasyParcel's API says, not the webhook: {view}"
+    );
+    assert_eq!(view["delivered_at"], Value::Null);
+    assert_eq!(view["events"].as_array().unwrap().len(), 2);
+    assert_eq!(view["events"][1]["location"], "Kuching hub");
+
+    // Delivered: recorded, and never asked about again.
+    progress(&s, "ES-TEST-1", 5, "2026-10-16T14:30:00Z");
+    webhook(&s, json!({"awb_number": "EPTEST1"})).await;
+    assert_eq!(sweep(&s).await, 1);
+    let view = shopper_view(&s, &order).await;
+    assert_eq!(view["status"], "Delivered");
+    assert_eq!(view["delivered_at"], "2026-10-16T14:30:00Z");
+    assert_eq!(
+        view["events"].as_array().unwrap().len(),
+        3,
+        "events are kept once: {view}"
+    );
+    webhook(&s, json!({"shipment_number": "ES-TEST-1"})).await;
+    sqlx::query!("UPDATE shipments SET next_check_at = now() WHERE next_check_at IS NOT NULL")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(sweep(&s).await, 0, "a delivered shipment can't change");
+
+    // Webhooks about nothing we know are fine.
+    webhook(&s, json!({"shipment_number": "ES-NOT-OURS"})).await;
+    webhook(&s, json!({})).await;
+}
+
+#[sqlx::test]
+async fn a_late_tracking_number_is_picked_up_and_emailed_once(db: PgPool) {
+    let s = shop(db.clone(), 5).await;
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+    s.fake.books.lock().unwrap().submits = Submits::NoAwbYet;
+    let res = book(&s, &order.id, json!({})).await;
+    assert_eq!(res.json["shipments"][0]["tracking_number"], Value::Null);
+    worker::run_jobs(&s.state).await;
+    let shipped = |s: &Shop| {
+        s.log
+            .outbox()
+            .iter()
+            .filter(|e| e.subject.contains("on its way"))
+            .count()
+    };
+    assert_eq!(shipped(&s), 0, "nothing to track yet");
+
+    s.fake.books.lock().unwrap().parcels[0].awb = Some("EPLATE1".into());
+    for _ in 0..2 {
+        sqlx::query!("UPDATE shipments SET next_check_at = now()")
+            .execute(&db)
+            .await
+            .unwrap();
+        sweep(&s).await;
+        worker::run_jobs(&s.state).await;
+    }
+    assert_eq!(shopper_view(&s, &order).await["tracking_number"], "EPLATE1");
+    assert_eq!(shipped(&s), 1);
+}
+
+#[sqlx::test]
+async fn a_lost_booking_answer_is_found_or_given_up_on(db: PgPool) {
+    let s = shop(db.clone(), 5).await;
+
+    // It went through: found by our order id, and recorded as booked.
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+    s.fake.books.lock().unwrap().submits = Submits::LostAnswer;
+    assert_eq!(book(&s, &order.id, json!({})).await.json["code"], "booking_unconfirmed");
+    sweep(&s).await;
+    let status = |order: String| {
+        let db = db.clone();
+        async move {
+            sqlx::query_scalar!(
+                "SELECT status FROM shipments WHERE order_id = $1::TEXT::UUID ORDER BY created_at DESC LIMIT 1",
+                order
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(status(order.id.clone()).await, "booking", "too soon to tell");
+    sqlx::query!("UPDATE shipments SET updated_at = now() - interval '6 minutes'")
+        .execute(&db)
+        .await
+        .unwrap();
+    sweep(&s).await;
+    assert_eq!(status(order.id.clone()).await, "booked");
+    assert_eq!(shopper_view(&s, &order).await["tracking_number"], "EPTEST1");
+
+    // It never arrived: given up on after half an hour, so it can be booked again.
+    let other = paid_order(&s, "easyparcel:EP-CS050").await;
+    s.fake.books.lock().unwrap().submits = Submits::Down;
+    assert_eq!(book(&s, &other.id, json!({})).await.json["code"], "booking_unconfirmed");
+    sqlx::query!("UPDATE shipments SET updated_at = now() - interval '6 minutes', created_at = now() - interval '31 minutes' WHERE status = 'booking'")
+        .execute(&db)
+        .await
+        .unwrap();
+    sweep(&s).await;
+    assert_eq!(status(other.id.clone()).await, "failed");
+    s.fake.books.lock().unwrap().submits = Submits::Booked;
+    assert_eq!(book(&s, &other.id, json!({})).await.status, StatusCode::CREATED);
 }

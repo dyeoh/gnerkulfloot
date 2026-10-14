@@ -37,6 +37,18 @@ pub struct ShipmentView {
     pub status: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub delivered_at: Option<OffsetDateTime>,
+    /// Where it's been, oldest first.
+    pub events: Vec<ShipmentEvent>,
+}
+
+/// One step in a shipment's tracking history.
+#[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
+pub struct ShipmentEvent {
+    /// e.g. "Collected", "Delivery In Transit".
+    pub status: String,
+    pub location: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
 }
 
 /// A shipment as staff see it: every attempt, with the label and the cost.
@@ -116,13 +128,31 @@ pub async fn for_order(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<Ad
 
 /// The order's booked shipment, as the shopper sees it.
 pub async fn current(conn: &mut PgConnection, order_id: Uuid) -> Result<Option<ShipmentView>, sqlx::Error> {
-    sqlx::query_as!(
-        ShipmentView,
-        r#"SELECT CASE WHEN service_name <> '' THEN service_name ELSE courier_name END AS "courier!",
-                  awb_number AS tracking_number, tracking_url, tracking_status AS status, delivered_at
+    let Some(s) = sqlx::query!(
+        r#"SELECT id, CASE WHEN service_name <> '' THEN service_name ELSE courier_name END AS "courier!",
+                  awb_number, tracking_url, tracking_status, delivered_at
            FROM shipments WHERE order_id = $1 AND status = 'booked'"#,
         order_id
     )
-    .fetch_optional(conn)
-    .await
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let events = sqlx::query_as!(
+        ShipmentEvent,
+        r#"SELECT status, location, occurred_at AS at FROM shipment_events
+           WHERE shipment_id = $1 ORDER BY occurred_at, status_code"#,
+        s.id
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(Some(ShipmentView {
+        courier: s.courier,
+        tracking_number: s.awb_number,
+        tracking_url: s.tracking_url,
+        status: s.tracking_status,
+        delivered_at: s.delivered_at,
+        events,
+    }))
 }

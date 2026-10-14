@@ -11,6 +11,7 @@
 pub mod account;
 pub mod booking;
 pub mod quote;
+pub mod tracking;
 
 use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,

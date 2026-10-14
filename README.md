@@ -111,7 +111,7 @@ Each external service is picked with an `adapter` key in its section.
 | `[storage]` | `local`, `s3` (AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO, SeaweedFS…) | ✅ |
 | `[payments]` | `hitpay` (see [Payments](#payments)), or `none` (staff mark orders paid) | ✅ |
 | `[shipping]` | `adapters = ["flat_rate"]`: rates you manage yourself (see [Checkout](#checkout-and-orders)) | ✅ |
-| `[shipping]` | `adapters = ["easyparcel"]`: live courier prices and booking with labels through EasyParcel (see [EasyParcel](#easyparcel)); tracking is on the way | 🚧 |
+| `[shipping]` | `adapters = ["easyparcel"]`: live courier prices, booking with labels, and tracking through EasyParcel (see [EasyParcel](#easyparcel)) | ✅ |
 | `[auth.sign_in_with.<id>]` | `oidc` (Google, Microsoft, Keycloak…), `apple`, `github` (see [Sign in with…](#sign-in-with-google-apple-or-github)) | ✅ |
 | `[mail.transactional]` | `smtp` (Google Workspace, SES, Brevo…, see [Email](#email)), `log` (development) | ✅ |
 | `[mail.marketing]` | `smtp` | planned |
@@ -589,7 +589,24 @@ click or two people booking at once can't pay twice. If EasyParcel's answer
 is lost (a timeout), the booking answers `booking_unconfirmed` and stays
 pending, without being booked again, until EasyParcel says what happened.
 Refusals (`easyparcel_rejected` with EasyParcel's reason,
-`insufficient_balance`) can be retried.
+`insufficient_balance`) can be retried. The worker looks for a lost booking
+among EasyParcel's recent shipments after five minutes (by the order id we
+send as its `reference`): found, it's recorded as booked; still missing after
+half an hour, it's marked failed and can be booked again.
+
+**6. Tracking.** The worker asks EasyParcel about booked shipments every half
+hour until they're delivered, returned or cancelled, and records the status
+and its history: the shopper's order shows `shipment.status`, `events` and
+`delivered_at`. A tracking number assigned after booking is picked up the
+same way, and the shopper is emailed it then.
+
+For updates within a minute, register
+`{server.public_url}/v1/shipping/easyparcel/webhook` in your app's Webhook
+settings in the Developer Hub, for the shipment status, AWB and tracking
+topics. EasyParcel doesn't sign webhooks, so a webhook only makes the shop ask
+EasyParcel's API sooner; nothing in its body is believed. It needs a public
+HTTPS address, so locally the half-hourly checks do the work. In the sandbox,
+statuses don't move on their own.
 
 ### Buying (shoppers)
 
