@@ -12,13 +12,16 @@ use serde::{Deserialize, Serialize};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    auth::extract::AdminUser,
+    auth::extract::{AdminUser, StaffUser},
     error::{AppError, Problem},
     http::docs::{BadRequest, Forbidden, RateLimited, Unauthorized},
     money::Money,
     shipping::{
         EasyParcel,
-        easyparcel::account::{CallbackParams, Connection},
+        easyparcel::{
+            account::{CallbackParams, Connection},
+            quote::CourierChoice,
+        },
     },
     state::AppState,
 };
@@ -27,6 +30,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_easyparcel, disconnect_easyparcel))
         .routes(routes!(connect_easyparcel))
+        .routes(routes!(list_easyparcel_couriers))
         .routes(routes!(easyparcel_webhook))
 }
 
@@ -209,4 +213,31 @@ async fn easyparcel_webhook(
         ep.webhook_hint(&body).await?;
     }
     Ok(StatusCode::OK)
+}
+
+/// Couriers to choose from
+///
+/// The couriers EasyParcel offers from the ship-from address (to Kuala Lumpur
+/// and within its own state), for choosing which ones checkout shows: put
+/// their `courier_id`s in `couriers` in the shipping settings. Needs the
+/// ship-from postcode and state (`origin_incomplete`) and a connected account.
+#[utoipa::path(
+    get,
+    path = "/admin/shipping/easyparcel/couriers",
+    tag = "admin-shipping",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Couriers by name", body = Vec<CourierChoice>),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+        (status = 409, description = "`easyparcel_not_configured`, `easyparcel_not_connected` or `origin_incomplete`",
+            body = Problem, content_type = "application/problem+json"),
+        (status = 502, description = "`easyparcel_unavailable`", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn list_easyparcel_couriers(
+    State(state): State<AppState>,
+    _: StaffUser,
+) -> Result<Json<Vec<CourierChoice>>, AppError> {
+    Ok(Json(configured(&state)?.couriers().await?))
 }

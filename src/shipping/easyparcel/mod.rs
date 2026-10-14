@@ -36,6 +36,8 @@ pub enum EasyParcelError {
     Reconnect,
     #[error("connecting EasyParcel needs server.public_url")]
     NoPublicUrl,
+    #[error("set the ship-from postcode and state in the shipping settings first")]
+    NoOrigin,
     #[error("return_to must be on one of the shop's own sites (server.cors_origins)")]
     BadReturnTo,
     #[error("that connect attempt is unknown or has expired; start again")]
@@ -198,6 +200,7 @@ impl From<EasyParcelError> for crate::error::AppError {
         match err {
             EasyParcelError::NotConnected => rejected(StatusCode::CONFLICT, "easyparcel_not_connected", &err),
             EasyParcelError::Reconnect => rejected(StatusCode::CONFLICT, "easyparcel_reconnect", &err),
+            EasyParcelError::NoOrigin => rejected(StatusCode::CONFLICT, "origin_incomplete", &err),
             EasyParcelError::Rejected(_) => rejected(StatusCode::BAD_GATEWAY, "easyparcel_rejected", &err),
             EasyParcelError::Unavailable(_) => rejected(StatusCode::BAD_GATEWAY, "easyparcel_unavailable", &err),
             EasyParcelError::NoPublicUrl | EasyParcelError::BadReturnTo | EasyParcelError::ExpiredAttempt => {

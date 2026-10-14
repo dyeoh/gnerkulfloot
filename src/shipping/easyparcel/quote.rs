@@ -13,7 +13,7 @@ use std::{
 
 use async_trait::async_trait;
 use iso_currency::Currency;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{EasyParcel, EasyParcelError};
@@ -135,6 +135,15 @@ pub struct Route {
     pub parcel: Parcel,
 }
 
+/// A courier admins can choose to offer at checkout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct CourierChoice {
+    /// What `couriers` in the shipping settings takes, e.g. `EP-CR0AL`.
+    pub courier_id: String,
+    /// e.g. "J&T Express".
+    pub name: String,
+}
+
 /// Recent answers by route.
 #[derive(Default)]
 pub(super) struct Cache(Mutex<HashMap<Route, (Instant, Vec<Quotation>)>>);
@@ -239,6 +248,54 @@ impl EasyParcel {
             weight_g: req.weight_g,
             parcel: settings.parcel,
         })
+    }
+
+    /// The couriers EasyParcel offers from the ship-from address: to Kuala
+    /// Lumpur and within its own state, 1 kg in the default box. For admins
+    /// choosing which to offer; the settings' own courier filter isn't applied.
+    ///
+    /// # Errors
+    /// `NoOrigin` without a ship-from postcode and state.
+    pub async fn couriers(&self) -> Result<Vec<CourierChoice>, EasyParcelError> {
+        let settings = settings::load(&mut *self.db.acquire().await?).await?;
+        if !settings.has_origin() {
+            return Err(EasyParcelError::NoOrigin);
+        }
+        let route = |postcode: &str, subdivision: &str| Route {
+            origin_postcode: settings.origin.postcode.clone(),
+            origin_subdivision: settings.origin.subdivision.clone(),
+            postcode: postcode.to_owned(),
+            subdivision: subdivision.to_owned(),
+            weight_g: 1000,
+            parcel: settings.parcel,
+        };
+        let mut found: Vec<CourierChoice> = Vec::new();
+        for r in [
+            route("50450", "MY-14"),
+            route(&settings.origin.postcode, &settings.origin.subdivision),
+        ] {
+            for q in self.quotations(&r).await? {
+                let name = q
+                    .courier
+                    .service_name
+                    .split(" (")
+                    .next()
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                match found.iter_mut().find(|c| c.courier_id == q.courier.courier_id) {
+                    // Services of one courier, e.g. "City-Link Express - Hamper": keep the plain name.
+                    Some(c) if name.len() < c.name.len() => c.name = name,
+                    Some(_) => {}
+                    None => found.push(CourierChoice {
+                        courier_id: q.courier.courier_id,
+                        name,
+                    }),
+                }
+            }
+        }
+        found.sort_by_key(|c| c.name.to_lowercase());
+        Ok(found)
     }
 
     async fn options(&self, req: &ShipmentRequest) -> Result<Vec<ShippingOption>, EasyParcelError> {

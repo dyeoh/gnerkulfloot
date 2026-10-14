@@ -554,6 +554,7 @@ or unused for too long), the status says so and an admin connects again.
 | Endpoint | What |
 |---|---|
 | `GET` / `PUT /v1/admin/shipping/settings` | `origin` (name, phone, address, `postcode`, `subdivision` such as `MY-13`, `country`), `parcel` (the box every basket is quoted in, cm), `service_method` (`dropoff` or `pickup`), `max_options` (how many couriers checkout shows), `couriers` (EasyParcel courier ids to offer; empty = all), `markup` (`percent_bp`, `fixed`, `round_up_to`) |
+| `GET /v1/admin/shipping/easyparcel/couriers` | the couriers EasyParcel offers from your ship-from address, `[{courier_id, name}]`: put the ones to offer in `couriers` |
 
 Nothing is offered at checkout until the origin postcode and state are set.
 Shoppers pay the courier's price (which includes SST) × (1 + `percent_bp` /

@@ -1547,3 +1547,68 @@ async fn easyparcel_can_only_be_switched_on_where_it_is_set_up(db: PgPool) {
         res.json
     );
 }
+
+#[sqlx::test]
+async fn admins_see_the_couriers_they_can_choose_from(db: PgPool) {
+    let s = shop(db.clone(), 5).await;
+    let res = send(
+        &s.app,
+        "GET",
+        "/v1/admin/shipping/easyparcel/couriers",
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    let names: Vec<&str> = res
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    // The recorded answer prices both routes the same, so each courier once.
+    assert_eq!(
+        names,
+        [
+            "Best Express",
+            "City-Link Express",
+            "DHLeC",
+            "J&T Express",
+            "Pos MELPlus",
+            "Poslaju",
+            "Skynet"
+        ]
+    );
+    let jnt = res
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "J&T Express")
+        .unwrap();
+    assert!(jnt["courier_id"].as_str().unwrap().starts_with("EP-CR"));
+
+    // Ticking one limits checkout to it.
+    set(&s, json!({"couriers": [jnt["courier_id"]]})).await;
+    let ep: Vec<_> = options(&s, "Kuala Lumpur", "50450")
+        .await
+        .into_iter()
+        .filter(|(id, _)| id.starts_with("easyparcel:"))
+        .collect();
+    assert_eq!(ep, vec![("easyparcel:EP-CS050".to_owned(), 1738)]);
+
+    sqlx::query!("UPDATE shipping_settings SET origin_postcode = ''")
+        .execute(&db)
+        .await
+        .unwrap();
+    let res = send(
+        &s.app,
+        "GET",
+        "/v1/admin/shipping/easyparcel/couriers",
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(res.json["code"], "origin_incomplete");
+}
