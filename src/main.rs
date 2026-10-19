@@ -9,7 +9,7 @@ use gnerkulfloot::{
     auth::{Role, password, setup, users},
     config::{Config, LogFormat},
     db,
-    shipping::compare,
+    shipping::{compare, suggest},
     state::AppState,
     worker,
 };
@@ -58,6 +58,16 @@ enum ShippingCommand {
         /// Destinations as POSTCODE:State, e.g. 50450:Kuala Lumpur. Default: major towns, West and East.
         #[arg(long = "to", value_delimiter = ',')]
         places: Vec<String>,
+    },
+    /// Suggest box sizes to have made, from the products' sizes and past
+    /// orders. Prints each size and how many sample baskets would use it.
+    SuggestBoxes {
+        /// How many sizes.
+        #[arg(long, default_value_t = 3)]
+        count: usize,
+        /// Room added to each measurement, in cm, for wrapping.
+        #[arg(long, default_value_t = 2)]
+        padding_cm: i32,
     },
 }
 
@@ -149,6 +159,15 @@ async fn main() -> anyhow::Result<()> {
             };
             let rows = compare::compare(&state.db, easyparcel, &places, &weights).await?;
             print!("{}", compare::render(&rows));
+            Ok(())
+        }
+        Command::Shipping(ShippingCommand::SuggestBoxes { count, padding_cm }) => {
+            anyhow::ensure!((1..=10).contains(&count), "--count must be between 1 and 10");
+            anyhow::ensure!((0..=20).contains(&padding_cm), "--padding-cm must be between 0 and 20");
+            let pool = ready_pool(&config).await?;
+            let baskets = suggest::samples(&mut *pool.acquire().await?).await?;
+            let found = tokio::task::spawn_blocking(move || suggest::suggest(&baskets, count, padding_cm * 10)).await?;
+            print!("{}", suggest::render(&found));
             Ok(())
         }
     }

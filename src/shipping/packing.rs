@@ -21,7 +21,7 @@ use crate::catalog::products::Packing;
 
 /// Couriers measure a box from the outside: this much is added to each side
 /// of its inside size for the cardboard.
-const BOX_WALLS_MM: i32 = 10;
+pub(crate) const BOX_WALLS_MM: i32 = 10;
 /// A flyer hugs what's in it; this much is added to each side for its seams.
 const FLYER_SLACK_MM: i32 = 10;
 /// How full a flyer is tried, as a thickness, up to its own limit.
@@ -45,7 +45,7 @@ pub struct Item {
 }
 
 impl Item {
-    fn size(&self) -> Size {
+    pub(crate) fn size(&self) -> Size {
         self.size.unwrap_or(UNMEASURED)
     }
 }
@@ -156,7 +156,7 @@ fn grow(s: Size, by: i32) -> Size {
     Size::new(s.length_mm + by, s.width_mm + by, s.height_mm + by)
 }
 
-fn longest_first(s: Size) -> Size {
+pub(crate) fn longest_first(s: Size) -> Size {
     let mut d = [s.length_mm, s.width_mm, s.height_mm];
     d.sort_unstable_by(|a, b| b.cmp(a));
     Size::new(d[0], d[1], d[2])

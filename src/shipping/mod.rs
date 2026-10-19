@@ -16,6 +16,7 @@ pub mod pickup;
 pub mod settings;
 pub mod shipments;
 pub mod subdivisions;
+pub mod suggest;
 pub mod zones;
 
 use std::sync::Arc;

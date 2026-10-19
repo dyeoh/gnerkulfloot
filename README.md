@@ -572,6 +572,18 @@ that weighs least as charged. The shipping option says which parcels it is
 - A basket of more than 20 units is priced as one box of its combined size, so
   that checkout stays quick. Split it before booking.
 
+**Which boxes to have made.** `gnerkulfloot shipping suggest-boxes` suggests
+box sizes for your products. It uses every variant alone, every pair of
+variants, and your recent paid orders (which count three times as much). For
+each of those baskets that needs a box (something fragile, or several boxed
+things), it finds the snuggest box. Then it picks the sizes that make
+sending them all cheapest: what couriers charge by weight or size, plus a
+fee per parcel. `--count 3` (the default) is how many sizes, and
+`--padding-cm 2` the room added to each measurement for wrapping. Sizes are
+inside measurements, in whole centimetres. Add the boxes you get under the
+flyers and boxes list. With Docker: `docker compose exec app gnerkulfloot
+shipping suggest-boxes`. Variants without a `size` are left out.
+
 ### EasyParcel
 
 [EasyParcel](https://easyparcel.com/my/) books Malaysian couriers (J&T, Pos

@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.name, s.weight_g, s.length_mm, s.width_mm, s.height_mm, p.name AS product_name,\n                  p.packing AS \"packing: Packing\"\n           FROM skus s JOIN products p ON p.id = s.product_id\n           WHERE s.active AND p.status = 'active' ORDER BY p.name, s.position, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "weight_g",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "length_mm",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "width_mm",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "height_mm",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "product_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "packing: Packing",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "53db552f9c2e4b313498ef75a70e228c8ef0ded4f583a32e80f01e541e006340"
+}
