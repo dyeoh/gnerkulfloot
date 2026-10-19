@@ -28,6 +28,10 @@ const FLYER_SLACK_MM: i32 = 10;
 const FLYER_THICKNESSES_MM: [i32; 8] = [20, 40, 60, 80, 100, 120, 150, 200];
 /// Packed as if it took no room until someone measures it.
 const UNMEASURED: Size = Size::new(1, 1, 1);
+/// Packing gets slow past this many units (seconds by 40), and checkout
+/// packs on every quote. A bigger basket is priced as one box of its combined
+/// size, for staff to split before booking.
+pub const MAX_PACKED_UNITS: usize = 20;
 
 /// One unit of something to pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +51,10 @@ impl Item {
 }
 
 /// What a parcel is.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash, utoipa::ToSchema)]
+#[derive(
+    Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type, utoipa::ToSchema,
+)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum ParcelKind {
     /// One of the shop's flyers.
@@ -314,6 +321,9 @@ pub fn plans(items: &[Item], packagings: &[Packaging]) -> Vec<Plan> {
     if items.is_empty() {
         return Vec::new();
     }
+    if items.len() > MAX_PACKED_UNITS {
+        return vec![all_together(items)];
+    }
     let flyers = containers(packagings, PackagingKind::Satchel);
     let boxes = containers(packagings, PackagingKind::Box);
     let only = |kinds: &[Packing]| -> Vec<&Item> { items.iter().filter(|i| kinds.contains(&i.packing)).collect() };
@@ -350,6 +360,36 @@ pub fn plans(items: &[Item], packagings: &[Packaging]) -> Vec<Plan> {
         }
     }
     found
+}
+
+/// Everything in one box about the size of it all: a cube of the items'
+/// volume, at least as big as the biggest item.
+fn all_together(items: &[Item]) -> Plan {
+    let all: Vec<&Item> = items.iter().collect();
+    let volume: i64 = items.iter().map(|i| i.size().volume_mm3()).sum();
+    // Rounded up, so the cube holds the volume.
+    let side = (volume as f64).cbrt().ceil() as i32;
+    let biggest = items.iter().fold([0; 3], |most, i| {
+        let s = longest_first(i.size());
+        [s.length_mm, s.width_mm, s.height_mm]
+            .iter()
+            .zip(most)
+            .map(|(a, b)| (*a).max(b))
+            .collect::<Vec<_>>()
+            .try_into()
+            .expect("three sides")
+    });
+    let inside = Size::new(side.max(biggest[0]), side.max(biggest[1]), side.max(biggest[2]));
+    Plan {
+        parcels: vec![Parcel {
+            kind: ParcelKind::Box,
+            packaging_id: None,
+            name: "Everything together".into(),
+            size: longest_first(grow(inside, BOX_WALLS_MM)),
+            weight_g: clamp_g(weight(&all)),
+            contents: contents(&all),
+        }],
+    }
 }
 
 /// The plan most likely cheapest when there are no prices to compare: the

@@ -151,12 +151,13 @@ confirmed by a person or by an authenticated API, nothing else.
 Booking a parcel with EasyParcel charges the shop's wallet, so it follows the
 same rules as payments:
 
-- **Only when staff ask**, never as a job. A `booking` row is written before the
-  carrier is called, and a partial unique index allows one live shipment per
-  order, so a double click or two people at once can't pay twice.
+- **Only when staff ask**, never as a job. A `booking` row is written for each
+  parcel before the carrier is called, and a partial unique index allows one
+  live shipment per parcel, so a double click or two people at once can't pay
+  twice. An order is sent once every one of its parcels is booked.
 - **A lost answer is resolved by asking**, never by booking again: the row stays
-  `booking` until the sweep finds the shipment at the carrier (by the order id
-  sent as its reference) or gives up after half an hour.
+  `booking` until the sweep finds the shipment at the carrier (by the
+  shipment id sent as its reference) or gives up after half an hour.
 - **Webhooks are hints.** EasyParcel doesn't sign them, so one only brings the
   shipment's next check forward; tracking is recorded from the carrier's API.
 
@@ -171,7 +172,13 @@ send an order isn't always one parcel, or the smallest box.
 - `shipping::packing` is pure: items and packagings in, a few candidate
   **plans** out (flyers and boxes kept apart, flyers taking what they can,
   everything in boxes…). Every plan puts every item in exactly one parcel. We
-  don't guess which is cheapest: the carrier's prices decide.
+  don't guess which is cheapest: the carrier's prices decide. EasyParcel
+  prices every distinct parcel in one request and offers each service at its
+  cheapest plan. Adapters that don't price parcels get `best_guess`.
+- The chosen option's parcels become the order's (`order_parcels`), and each
+  parcel is booked on its own. Packing is CPU work, so checkout runs it in
+  `spawn_blocking`, and past `MAX_PACKED_UNITS` it prices one box of the
+  combined size instead.
 - A flyer is tried at a few thicknesses, as a box that loses that much off its
   length and width, and it's measured by what's in it. A box is measured from
   outside.

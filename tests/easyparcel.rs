@@ -91,6 +91,8 @@ enum Submits {
     LostAnswer,
     /// Booked, with no tracking number assigned yet.
     NoAwbYet,
+    /// Books the first parcel asked for and refuses the rest.
+    RefuseAfterFirst,
 }
 
 const SUBMITTED: &str = include_str!("fixtures/easyparcel/submit_orders.json");
@@ -171,34 +173,63 @@ async fn submit_orders(
             Json(json!({"status_code": 401, "message": "Invalid access token"})),
         );
     }
-    let (mode, n) = {
+    // Each parcel asked for: ES-TEST-{request} for the first, then -2, -3…
+    let (mode, numbers) = {
         let mut b = fake.books.lock().unwrap();
-        let reference = body["shipment"][0]["reference"].as_str().unwrap_or_default().to_owned();
-        b.submit_requests.push(body);
-        let n = b.submit_requests.len();
-        if matches!(b.submits, Submits::Booked | Submits::LostAnswer | Submits::NoAwbYet) {
-            let awb = (b.submits != Submits::NoAwbYet).then(|| format!("EPTEST{n}"));
-            b.parcels.push(Parcel {
-                number: format!("ES-TEST-{n}"),
-                awb,
-                reference,
-                log: vec![(7, "2026-10-14T04:44:02.786Z")],
-            });
+        let n = b.submit_requests.len() + 1;
+        let mut numbers = Vec::new();
+        for (k, shipment) in body["shipment"].as_array().unwrap().iter().enumerate() {
+            let suffix = if k == 0 {
+                n.to_string()
+            } else {
+                format!("{n}-{}", k + 1)
+            };
+            let booked = match b.submits {
+                Submits::Booked | Submits::LostAnswer | Submits::NoAwbYet => true,
+                Submits::RefuseAfterFirst => k == 0,
+                _ => false,
+            };
+            if booked {
+                let awb = (b.submits != Submits::NoAwbYet).then(|| format!("EPTEST{suffix}"));
+                b.parcels.push(Parcel {
+                    number: format!("ES-TEST-{suffix}"),
+                    awb,
+                    reference: shipment["reference"].as_str().unwrap_or_default().to_owned(),
+                    log: vec![(7, "2026-10-14T04:44:02.786Z")],
+                });
+            }
+            numbers.push((suffix, booked));
         }
-        (b.submits, n)
+        b.submit_requests.push(body);
+        (b.submits, numbers)
     };
+    let refusal = |reason: &str| json!({"status": "error", "errors": [reason]});
     let refused = |reason: &str| {
         json!({"status_code": 200, "message": "0 request success, 1 request error.", "data": [
-            {"order_details": null, "shipments": [{"status": "error", "errors": [reason]}]}]})
+            {"order_details": null, "shipments": [refusal(reason)]}]})
     };
     match mode {
-        Submits::Booked | Submits::NoAwbYet => {
-            let mut text = SUBMITTED.replace("ES-2610-KAKWV", &format!("ES-TEST-{n}"));
-            if mode == Submits::NoAwbYet {
-                text = text.replace("\"EPSAMPLE17919530427797680350\"", "null");
-            }
-            let text = text.replace("EPSAMPLE17919530427797680350", &format!("EPTEST{n}"));
-            (StatusCode::OK, Json(serde_json::from_str(&text).unwrap()))
+        Submits::Booked | Submits::NoAwbYet | Submits::RefuseAfterFirst => {
+            let recorded: Value = serde_json::from_str(SUBMITTED).unwrap();
+            let shipments: Vec<Value> = numbers
+                .iter()
+                .map(|(suffix, booked)| {
+                    if !booked {
+                        return refusal("Parcel exceeds the courier's size limit");
+                    }
+                    let mut text = recorded["data"][0]["shipments"][0]
+                        .to_string()
+                        .replace("ES-2610-KAKWV", &format!("ES-TEST-{suffix}"));
+                    if mode == Submits::NoAwbYet {
+                        text = text.replace("\"EPSAMPLE17919530427797680350\"", "null");
+                    }
+                    let text = text.replace("EPSAMPLE17919530427797680350", &format!("EPTEST{suffix}"));
+                    serde_json::from_str(&text).unwrap()
+                })
+                .collect();
+            let mut answer = recorded;
+            answer["data"][0]["shipments"] = json!(shipments);
+            (StatusCode::OK, Json(answer))
         }
         Submits::LostAnswer => (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -223,15 +254,21 @@ async fn cancel(
     }
     let refused = {
         let mut b = fake.books.lock().unwrap();
-        let number = body["cancel_list"][0]["shipment_number"].clone();
+        let numbers: Vec<Value> = body["cancel_list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["shipment_number"].clone())
+            .collect();
         b.cancel_requests.push(body);
         if !b.cancel_refused {
+            let data: Vec<Value> = numbers
+                .iter()
+                .map(|n| json!({"status": "success", "message": "Shipment Cancelled", "shipment_number": n}))
+                .collect();
             return (
                 StatusCode::OK,
-                Json(
-                    json!({"status_code": 200, "message": "1 requests success, 0 request error.",
-                "data": [{"status": "success", "message": "Shipment Cancelled", "shipment_number": number}]}),
-                ),
+                Json(json!({"status_code": 200, "message": "requests success", "data": data})),
             );
         }
         serde_json::from_str::<Value>(CANCEL_REFUSED).unwrap()
@@ -347,21 +384,50 @@ async fn quotations(
     }
     let mode = {
         let mut b = fake.books.lock().unwrap();
-        b.quote_requests.push(body);
+        b.quote_requests.push(body.clone());
         b.quotes
     };
     match mode {
-        Quotes::Recorded => (StatusCode::OK, Json(serde_json::from_str(QUOTATIONS).unwrap())),
+        Quotes::Recorded => (StatusCode::OK, Json(quoted(&body))),
         Quotes::Down => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"message": "oops"}))),
         Quotes::Slow => {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            (StatusCode::OK, Json(serde_json::from_str(QUOTATIONS).unwrap()))
+            (StatusCode::OK, Json(quoted(&body)))
         }
         Quotes::RefusedInside => (
             StatusCode::OK,
             Json(json!({"status_code": 400, "message": "Invalid postcode", "data": []})),
         ),
     }
+}
+
+/// The recorded answer for each parcel asked about, in order, RM 2 dearer
+/// for every kilo it's charged over the first: by its weight or its
+/// volumetric weight (cm³ ÷ 5000), whichever is more, as couriers do.
+fn quoted(body: &Value) -> Value {
+    let recorded: Value = serde_json::from_str(QUOTATIONS).unwrap();
+    let data: Vec<Value> = body["shipment"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parcel| {
+            let side = |k: &str| parcel[k].as_f64().unwrap();
+            let kg = parcel["weight"]
+                .as_f64()
+                .unwrap()
+                .max(side("length") * side("width") * side("height") / 5000.0);
+            let extra = (kg.ceil() - 1.0).max(0.0) * 2.0;
+            let mut result = recorded["data"][0].clone();
+            for q in result["quotations"].as_array_mut().unwrap() {
+                for k in ["shipment_price", "total_amount"] {
+                    let v = q["pricing"][k].as_f64().unwrap() + extra;
+                    q["pricing"][k] = json!(format!("{v:.2}"));
+                }
+            }
+            result
+        })
+        .collect();
+    json!({"status_code": 200, "message": "ok", "data": data})
 }
 
 fn issue(b: &mut Books) -> Value {
@@ -740,7 +806,6 @@ async fn set(s: &Shop, changes: Value) -> common::Res {
     let mut body = json!({
         "methods": ["flat_rate", "easyparcel"],
         "origin": serde_json::from_str::<Value>(KUCHING).unwrap(),
-        "parcel": {"length_cm": 20, "width_cm": 15, "height_cm": 10},
         "service_method": "dropoff", "max_options": 3, "couriers": [],
         "markup": {"percent_bp": 0, "fixed": {"amount": 0, "currency": "MYR"}, "round_up_to": {"amount": 0, "currency": "MYR"}},
     });
@@ -816,8 +881,8 @@ async fn checkout_offers_the_cheapest_couriers_next_to_flat_rates(db: PgPool) {
     );
     assert_eq!(
         (shipment["weight"].as_f64(), shipment["length"].as_i64()),
-        (Some(0.1), Some(20)),
-        "an empty basket ships as 100 g"
+        (Some(0.1), Some(2)),
+        "an unmeasured item that weighs nothing: 100 g, in a flyer hugging it"
     );
 
     // The same route again comes from the cache.
@@ -936,10 +1001,6 @@ async fn settings_are_checked_and_staff_only(db: PgPool) {
             json!({"origin": {"name": "x", "phone": "x", "address_1": "x", "city": "x", "postcode": "9300", "subdivision": "MY-13", "country": "MY"}}),
             "short postcode",
         ),
-        (
-            json!({"parcel": {"length_cm": 0, "width_cm": 15, "height_cm": 10}}),
-            "empty box",
-        ),
         (json!({"max_options": 0}), "no options"),
         (
             json!({"markup": {"percent_bp": 0, "fixed": {"amount": 100, "currency": "SGD"}, "round_up_to": {"amount": 0, "currency": "MYR"}}}),
@@ -986,10 +1047,11 @@ async fn compare_prints_flat_rates_against_couriers(db: PgPool) {
     .unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].flat.as_ref().unwrap().1.amount, 800);
-    assert_eq!(rows[0].courier.as_ref().unwrap().1.amount, 1675);
+    // 1 kg and its flyer is charged as 2 kg: RM 2 more at the fake.
+    assert_eq!(rows[0].courier.as_ref().unwrap().1.amount, 1875);
     let table = gnerkulfloot::shipping::compare::render(&rows);
     assert!(
-        table.contains("Kuala Lumpur") && table.contains("16.75") && table.contains("-8.75"),
+        table.contains("Kuala Lumpur") && table.contains("18.75") && table.contains("-10.75"),
         "{table}"
     );
 }
@@ -1063,7 +1125,7 @@ async fn staff_book_the_shoppers_courier_and_get_the_label(db: PgPool) {
     let sent = &submits(&s)[0]["shipment"][0];
     assert_eq!(sent["service_id"], "EP-CS050");
     assert_eq!(sent["collection_date"], "2099-01-02");
-    assert_eq!(sent["reference"], order.id.as_str());
+    assert_eq!(sent["reference"], shipment["id"], "our shipment's id, to find it again");
     assert_eq!(sent["feature"], json!({}), "no paid extras");
     assert_eq!(sent["sender"]["postcode"], "93000");
     assert_eq!(
@@ -1659,4 +1721,276 @@ async fn pickup_orders_are_never_booked(db: PgPool) {
     .await;
     assert_eq!(quotes.json["code"], "not_shippable");
     assert!(submits(&s).is_empty());
+}
+
+// --- Several parcels ---------------------------------------------------------
+
+/// An active product that ships as `packing`, with one variant of this size and weight.
+async fn product(s: &Shop, name: &str, packing: &str, size: [i32; 3], weight_g: i32) -> String {
+    let p = send(
+        &s.app,
+        "POST",
+        "/v1/admin/products",
+        Some(&s.admin),
+        Some(json!({"name": name, "status": "active", "packing": packing})),
+    )
+    .await;
+    assert_eq!(p.status, StatusCode::CREATED, "{:?}", p.json);
+    let sku = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/products/{}/skus", p.json["id"].as_str().unwrap()),
+        Some(&s.admin),
+        Some(json!({
+            "code": name.to_uppercase().replace(' ', "-"), "name": "", "stock_available": 50, "weight_g": weight_g,
+            "size": {"length_mm": size[0], "width_mm": size[1], "height_mm": size[2]},
+            "prices": [{"currency": "MYR", "amount": 5000}],
+        })),
+    )
+    .await;
+    assert_eq!(sku.status, StatusCode::CREATED, "{:?}", sku.json);
+    sku.json["id"].as_str().unwrap().to_owned()
+}
+
+/// The quote for one wok and two mugs to Kuala Lumpur.
+async fn wok_and_mugs(s: &Shop, wok: &str, mug: &str) -> Value {
+    let res = send(
+        &s.app,
+        "POST",
+        "/v1/checkout/quote",
+        None,
+        Some(json!({
+            "currency": "MYR", "lines": [{"sku_id": wok, "quantity": 1}, {"sku_id": mug, "quantity": 2}],
+            "destination": {"country": "MY", "state": "Kuala Lumpur", "postcode": "50450"},
+        })),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    res.json
+}
+
+fn option<'a>(quote: &'a Value, id: &str) -> &'a Value {
+    quote["shipping_options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == id)
+        .unwrap_or_else(|| panic!("no {id} in {quote}"))
+}
+
+fn kinds(parcels: &Value) -> Vec<&str> {
+    parcels
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["kind"].as_str().unwrap())
+        .collect()
+}
+
+#[sqlx::test]
+async fn baskets_are_priced_booked_and_cancelled_as_the_parcels_they_go_in(db: PgPool) {
+    let s = shop(db, 5).await;
+    // A boxed wok too big for any flyer, and enamel mugs that need a box.
+    let wok = product(&s, "Wok", "pre_boxed", [400, 400, 140], 2000).await;
+    let mug = product(&s, "Enamel mug", "requires_box", [110, 80, 80], 150).await;
+
+    // No boxes yet: three parcels, each in its own box. J&T's RM 17.38 a
+    // parcel, and RM 8 more for the wok, charged as 5 kg for its size. The
+    // two mugs measure the same, so EasyParcel is asked about two parcels.
+    let quote = wok_and_mugs(&s, &wok, &mug).await;
+    let jt = option(&quote, "easyparcel:EP-CS050");
+    assert_eq!(jt["price"]["amount"], 1738 * 3 + 800);
+    assert_eq!(kinds(&jt["parcels"]), ["own_box", "own_box", "own_box"]);
+    let asked = s.fake.quote_requests();
+    assert_eq!(asked.len(), 1, "one request for every parcel");
+    assert_eq!(asked[0]["shipment"].as_array().unwrap().len(), 2);
+    let mut sizes: Vec<(i64, f64)> = asked[0]["shipment"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["length"].as_i64().unwrap(), p["weight"].as_f64().unwrap()))
+        .collect();
+    sizes.sort_by_key(|(l, _)| *l);
+    assert_eq!(sizes, [(11, 0.15), (40, 2.0)], "a mug, and the wok");
+
+    // With a box, the mugs share it: charged as 4 kg (31 × 26 × 21 cm), RM 6 more.
+    let made = send(
+        &s.app,
+        "POST",
+        "/v1/admin/shipping/packagings",
+        Some(&s.admin),
+        Some(
+            json!({"kind": "box", "name": "Box M", "size": {"length_mm": 300, "width_mm": 250, "height_mm": 200},
+                    "max_weight_g": 10000, "weight_g": 200}),
+        ),
+    )
+    .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{:?}", made.json);
+    let quote = wok_and_mugs(&s, &wok, &mug).await;
+    let jt = option(&quote, "easyparcel:EP-CS050");
+    assert_eq!(jt["price"]["amount"], (1738 + 800) + (1738 + 600));
+    assert_eq!(kinds(&jt["parcels"]), ["box", "own_box"]);
+    let mugs_box = &jt["parcels"][0];
+    assert_eq!(
+        (mugs_box["name"].as_str(), mugs_box["weight_g"].as_i64()),
+        (Some("Box M"), Some(500))
+    );
+    assert_eq!(mugs_box["contents"], json!([{"sku_id": mug, "quantity": 2}]));
+    // Flat rates don't price parcels, but still say what it'd be sent in.
+    let flat = quote["shipping_options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["adapter"] == "flat_rate")
+        .unwrap();
+    assert_eq!(kinds(&flat["parcels"]), ["box", "own_box"]);
+
+    // The order keeps those parcels.
+    let placed = send(&s.app, "POST", "/v1/orders", None, Some(json!({
+        "email": "siti@example.com", "currency": "MYR",
+        "lines": [{"sku_id": wok, "quantity": 1}, {"sku_id": mug, "quantity": 2}],
+        "shipping_option_id": "easyparcel:EP-CS050",
+        "shipping_address": {"name": "Siti", "line1": "1 Jalan Ampang", "city": "Kuala Lumpur", "state": "Kuala Lumpur",
+                             "postcode": "50450", "country": "MY", "phone": "012-345 6789"},
+    }))).await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{:?}", placed.json);
+    let order = &placed.json["order"];
+    assert_eq!(order["shipping"]["price"]["amount"], 4876);
+    assert!(order["shipping"].get("parcels").is_none(), "kept as the order's own");
+    assert_eq!(kinds(&order["parcels"]), ["box", "own_box"]);
+    assert_eq!(order["parcels"][1]["name"], "Wok");
+    let id = order["id"].as_str().unwrap().to_owned();
+    let order = Placed {
+        id: id.clone(),
+        token: placed.json["access_token"].as_str().unwrap().to_owned(),
+    };
+    send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/mark-paid"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+
+    // Staff are quoted for both parcels, at cost.
+    let quotes = send(
+        &s.app,
+        "GET",
+        &format!("/v1/admin/orders/{id}/shipment/quotes"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    let jt = quotes
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["service_id"] == "EP-CS050")
+        .unwrap();
+    assert_eq!(jt["cost"]["amount"], 4876);
+
+    // EasyParcel takes the mugs' box and refuses the wok: the order isn't sent yet.
+    s.fake.books.lock().unwrap().submits = Submits::RefuseAfterFirst;
+    let res = book(&s, &id, json!({})).await;
+    assert_eq!(res.json["code"], "easyparcel_rejected", "{:?}", res.json);
+    let sent = &submits(&s)[0]["shipment"];
+    assert_eq!(sent.as_array().unwrap().len(), 2, "both parcels in one request");
+    assert_eq!(
+        (sent[0]["length"].as_i64(), sent[0]["item"][0]["quantity"].as_i64()),
+        (Some(31), Some(2))
+    );
+    assert_eq!(sent[1]["item"][0]["content"], "Wok");
+    assert_ne!(sent[0]["reference"], sent[1]["reference"]);
+    let admin = send(&s.app, "GET", &format!("/v1/admin/orders/{id}"), Some(&s.admin), None).await;
+    assert_eq!(admin.json["status"], "paid");
+    let mut statuses: Vec<&str> = admin.json["shipments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["status"].as_str().unwrap())
+        .collect();
+    statuses.sort_unstable();
+    assert_eq!(statuses, ["booked", "failed"]);
+
+    // Booking again books only the wok, and then the order is sent.
+    s.fake.books.lock().unwrap().submits = Submits::Booked;
+    let res = book(&s, &id, json!({})).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    assert_eq!(res.json["status"], "fulfilled");
+    let again = &submits(&s)[1]["shipment"];
+    assert_eq!(again.as_array().unwrap().len(), 1);
+    assert_eq!(again[0]["item"][0]["content"], "Wok");
+    assert_eq!(
+        book(&s, &id, json!({})).await.json["code"],
+        "not_paid",
+        "sent, so nothing to book"
+    );
+
+    // The shopper sees each parcel's tracking.
+    let mine = send_with_headers(
+        &s.app,
+        "GET",
+        &format!("/v1/orders/{}", order.id),
+        &[("x-order-token", &order.token)],
+        None,
+    )
+    .await;
+    let tracking: Vec<&str> = mine.json["parcels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["shipment"]["tracking_number"].as_str().unwrap())
+        .collect();
+    assert_eq!(tracking, ["EPTEST1", "EPTEST2"]);
+    assert_eq!(mine.json["shipment"]["tracking_number"], "EPTEST1");
+    worker::run_jobs(&s.state).await;
+    let shipped = s
+        .log
+        .outbox()
+        .into_iter()
+        .find(|e| e.subject.contains("is on its way"))
+        .expect("a shipped email");
+    assert!(
+        shipped.text.contains("in 2 parcels") && shipped.text.contains("EPTEST1") && shipped.text.contains("EPTEST2"),
+        "{}",
+        shipped.text
+    );
+
+    // Cancelling cancels both.
+    let res = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/shipment/cancel"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    assert_eq!(res.json["status"], "paid");
+    let asked = s.fake.books.lock().unwrap().cancel_requests.clone();
+    assert_eq!(asked[0]["cancel_list"].as_array().unwrap().len(), 2);
+}
+
+#[sqlx::test]
+async fn big_baskets_are_priced_as_one_box(db: PgPool) {
+    let s = shop(db, 5).await;
+    let mug = product(&s, "Enamel mug", "requires_box", [110, 80, 80], 150).await;
+    let res = send(
+        &s.app,
+        "POST",
+        "/v1/checkout/quote",
+        None,
+        Some(json!({
+            "currency": "MYR", "lines": [{"sku_id": mug, "quantity": 30}],
+            "destination": {"country": "MY", "state": "Kuala Lumpur", "postcode": "50450"},
+        })),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    let parcels = &option(&res.json, "easyparcel:EP-CS050")["parcels"];
+    assert_eq!(parcels.as_array().unwrap().len(), 1);
+    assert_eq!(parcels[0]["name"], "Everything together");
+    assert_eq!(parcels[0]["weight_g"], 4500);
 }

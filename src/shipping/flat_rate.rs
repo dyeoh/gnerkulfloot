@@ -62,6 +62,7 @@ impl ShippingAdapter for FlatRate {
                     name: r.name,
                     price: Money::new(if free { 0 } else { r.price_amount }, req.currency),
                     details: None,
+                    parcels: Vec::new(),
                 }
             })
             .collect())

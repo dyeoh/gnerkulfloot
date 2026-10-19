@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO shipments (id, order_id, parcel_id, adapter, service_id, service_name, status, idempotency_key,\n                                        collection_date, booked_by)\n                 VALUES ($1, $2, $3, 'easyparcel', $4, $5, 'booking', $6, $7, $8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Date",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0ad570bee4f288d5dd513ec3ffdd1ec2f0425ec104de64ef7d07ee08e71227d7"
+}

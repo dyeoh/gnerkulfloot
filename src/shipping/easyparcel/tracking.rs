@@ -250,7 +250,7 @@ impl EasyParcel {
     }
 
     /// Bookings whose answer was lost stay `booking`. After five minutes, look
-    /// for them among EasyParcel's recent shipments, by our order id in
+    /// for them among EasyParcel's recent shipments, by our shipment's id in
     /// `reference`. Found: booked. Not found after half an hour: failed, so
     /// staff can book again.
     async fn resolve_unconfirmed(&self) -> Result<(), EasyParcelError> {
@@ -299,7 +299,7 @@ impl EasyParcel {
             }
         }
         for s in stuck {
-            let reference = s.order_id.to_string();
+            let reference = s.id.to_string();
             match found
                 .iter()
                 .find(|d| d.shipment_details.reference.as_deref() == Some(&reference))

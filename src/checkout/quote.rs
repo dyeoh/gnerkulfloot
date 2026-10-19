@@ -10,8 +10,11 @@ use uuid::Uuid;
 
 use super::{CheckoutError, Pricing};
 use crate::{
+    catalog::products::Packing,
     money::Money,
-    shipping::{self, Destination, ShipmentRequest, ShippingMethod, ShippingOption, pickup, settings},
+    shipping::{
+        self, Destination, ShipmentRequest, ShippingMethod, ShippingOption, Size, packagings, packing, pickup, settings,
+    },
     tax::{self, TaxRate},
 };
 
@@ -145,7 +148,8 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
 
     let ids: Vec<Uuid> = lines.iter().map(|l| l.sku_id).collect();
     let rows = sqlx::query!(
-        r#"SELECT s.id, s.code, s.name, s.stock_available, s.weight_g, p.id AS product_id, p.name AS product_name,
+        r#"SELECT s.id, s.code, s.name, s.stock_available, s.weight_g, s.length_mm, s.width_mm, s.height_mm,
+                  p.id AS product_id, p.name AS product_name, p.packing AS "packing: Packing",
                   sp.price_amount AS "price_amount?"
            FROM skus s
            JOIN products p ON p.id = s.product_id
@@ -163,6 +167,7 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
 
     let mut quote_lines = Vec::with_capacity(lines.len());
     let mut weight_g: i64 = 0;
+    let mut items = Vec::new();
     for line in &lines {
         let row = by_id
             .get(&line.sku_id)
@@ -173,6 +178,24 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
         let unit_price = Money::new(price, currency);
         let subtotal = unit_price.times(i64::from(line.quantity))?;
         weight_g += i64::from(row.weight_g) * i64::from(line.quantity);
+        let size = match (row.length_mm, row.width_mm, row.height_mm) {
+            (Some(l), Some(w), Some(h)) => Some(Size::new(l, w, h)),
+            _ => None,
+        };
+        let name = if row.name.is_empty() {
+            row.product_name.clone()
+        } else {
+            format!("{} ({})", row.product_name, row.name)
+        };
+        for _ in 0..line.quantity {
+            items.push(packing::Item {
+                sku_id: row.id,
+                name: name.clone(),
+                packing: row.packing,
+                size,
+                weight_g: row.weight_g,
+            });
+        }
         quote_lines.push(QuoteLine {
             sku_id: row.id,
             product_id: row.product_id,
@@ -188,11 +211,22 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     }
     let subtotal = Money::sum(currency, quote_lines.iter().map(|l| l.subtotal))?;
 
+    // Pickup needs no parcels; anything else is priced as it'll be packed.
+    let plans = if methods.iter().any(|m| *m != ShippingMethod::Pickup) {
+        let packagings = packagings::active(&mut *db.acquire().await?).await?;
+        // Packing is CPU work; keep it off the threads serving requests.
+        tokio::task::spawn_blocking(move || packing::plans(&items, &packagings))
+            .await
+            .map_err(|e| shipping::ShippingError::Provider(format!("packing failed: {e}")))?
+    } else {
+        Vec::new()
+    };
     let shipment = ShipmentRequest {
         currency,
         destination,
         weight_g,
         subtotal,
+        plans,
     };
     let shipping_options = shipping::quote_all(pricing.shipping, &methods, &shipment).await?;
     let shipping = match &req.shipping_option_id {

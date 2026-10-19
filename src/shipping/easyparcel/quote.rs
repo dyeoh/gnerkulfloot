@@ -1,8 +1,12 @@
 //! Live courier prices: EasyParcel's quotations for a basket, filtered and
 //! marked up as the shop's settings say, offered at checkout.
 //!
+//! A basket can be packed a few ways (`shipping::packing::plans`), each one or more
+//! parcels. Every distinct parcel is priced in one request, each service is
+//! offered at its cheapest packing, and the option says which parcels that is.
+//!
 //! Checkout re-quotes on every address change, so answers are cached for a few
-//! minutes per route. A slow or failing EasyParcel never blocks checkout: it
+//! minutes per route and parcel. A slow or failing EasyParcel never blocks checkout: it
 //! just offers no EasyParcel options, and the other adapters' still show.
 
 use std::{
@@ -21,14 +25,22 @@ use crate::{
     money::Money,
     shipping::{
         ShipmentRequest, ShippingAdapter, ShippingError, ShippingOption,
-        settings::{self, Parcel, ServiceMethod, ShippingSettings},
+        packing::{Parcel, Plan},
+        settings::{self, ServiceMethod, ShippingSettings},
         subdivisions,
     },
 };
 
 const CACHE_TTL: Duration = Duration::from_secs(300);
-/// Couriers won't price nothing; an empty basket ships as 100 g.
+/// Couriers won't price nothing; a parcel weighs at least 100 g.
 const MIN_WEIGHT_G: i64 = 100;
+/// What the courier list is priced with: 1 kg in a small box.
+const SAMPLE: Measures = Measures {
+    weight_g: 1000,
+    length_cm: 20,
+    width_cm: 15,
+    height_cm: 10,
+};
 
 /// One courier service EasyParcel offers for a route, as it answers.
 #[derive(Clone, Debug, Deserialize)]
@@ -124,15 +136,42 @@ impl Quotation {
     }
 }
 
-/// A route and box to price, and the cache key for its answer.
+/// Where parcels go from and to, as EasyParcel prices them.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Route {
     pub origin_postcode: String,
     pub origin_subdivision: String,
     pub postcode: String,
     pub subdivision: String,
+}
+
+/// A parcel as EasyParcel is told about it: whole centimetres, rounded up,
+/// and at least 100 g.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Measures {
     pub weight_g: i64,
-    pub parcel: Parcel,
+    pub length_cm: i32,
+    pub width_cm: i32,
+    pub height_cm: i32,
+}
+
+impl Measures {
+    pub fn of(parcel: &Parcel) -> Self {
+        let cm = |mm: i32| ((mm + 9) / 10).max(1);
+        Measures {
+            weight_g: i64::from(parcel.weight_g).max(MIN_WEIGHT_G),
+            length_cm: cm(parcel.size.length_mm),
+            width_cm: cm(parcel.size.width_mm),
+            height_cm: cm(parcel.size.height_mm),
+        }
+    }
+
+    pub(super) fn json(&self) -> Value {
+        json!({
+            "weight": self.weight_g as f64 / 1000.0,
+            "length": self.length_cm, "width": self.width_cm, "height": self.height_cm,
+        })
+    }
 }
 
 /// A courier admins can choose to offer at checkout.
@@ -144,25 +183,93 @@ pub struct CourierChoice {
     pub name: String,
 }
 
-/// Recent answers by route.
+/// A route and a parcel on it: what an answer is cached by.
+type CacheKey = (Route, Measures);
+
+/// Recent answers by route and parcel.
 #[derive(Default)]
-pub(super) struct Cache(Mutex<HashMap<Route, (Instant, Vec<Quotation>)>>);
+pub(super) struct Cache(Mutex<HashMap<CacheKey, (Instant, Vec<Quotation>)>>);
 
 impl Cache {
-    fn get(&self, route: &Route) -> Option<Vec<Quotation>> {
+    fn get(&self, key: &CacheKey) -> Option<Vec<Quotation>> {
         let map = self.0.lock().expect("quote cache lock");
-        map.get(route)
+        map.get(key)
             .filter(|(at, _)| at.elapsed() < CACHE_TTL)
             .map(|(_, q)| q.clone())
     }
 
-    fn put(&self, route: Route, quotes: Vec<Quotation>) {
+    fn put(&self, key: CacheKey, quotes: Vec<Quotation>) {
         let mut map = self.0.lock().expect("quote cache lock");
         if map.len() > 1000 {
             map.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
         }
-        map.insert(route, (Instant::now(), quotes));
+        map.insert(key, (Instant::now(), quotes));
     }
+}
+
+/// A service's price for a whole plan: every parcel's, added up. `None` if
+/// it can't carry one of them.
+fn plan_price(service_id: &str, parcels: &[&[Quotation]]) -> Result<Option<(Quotation, Money)>, EasyParcelError> {
+    let mut first: Option<Quotation> = None;
+    let mut total: Option<Money> = None;
+    for quotes in parcels {
+        let Some(q) = quotes.iter().find(|q| q.courier.service_id == service_id) else {
+            return Ok(None);
+        };
+        let price = q.price()?;
+        total = Some(match total {
+            None => price,
+            Some(t) => t
+                .checked_add(price)
+                .map_err(|e| EasyParcelError::Unavailable(e.to_string()))?,
+        });
+        first.get_or_insert_with(|| q.clone());
+    }
+    Ok(first.zip(total))
+}
+
+/// For each service, the cheapest of `plans` it can carry every parcel of
+/// (then the fewest parcels), with that plan's index and the whole plan's
+/// price as its own. `quotes` are the services for each of `distinct`.
+fn cheapest(
+    plans: &[Plan],
+    distinct: &[Measures],
+    quotes: &[Vec<Quotation>],
+) -> Result<Vec<(Quotation, usize)>, EasyParcelError> {
+    let of = |p: &Parcel| -> &[Quotation] {
+        let at = distinct
+            .iter()
+            .position(|m| *m == Measures::of(p))
+            .expect("every parcel was priced");
+        &quotes[at]
+    };
+    let mut best: Vec<(Quotation, Money, usize)> = Vec::new();
+    for (n, plan) in plans.iter().enumerate() {
+        let parcels: Vec<&[Quotation]> = plan.parcels.iter().map(of).collect();
+        let Some(first) = parcels.first() else { continue };
+        for service in first.iter().map(|q| q.courier.service_id.clone()) {
+            let Some((q, price)) = plan_price(&service, &parcels)? else {
+                continue;
+            };
+            let better = |(_, p, m): &(Quotation, Money, usize)| {
+                (price.amount, plan.parcels.len()) < (p.amount, plans[*m].parcels.len())
+            };
+            match best.iter_mut().find(|(b, ..)| b.courier.service_id == service) {
+                Some(b) if better(b) => *b = (q, price, n),
+                Some(_) => {}
+                None => best.push((q, price, n)),
+            }
+        }
+    }
+    Ok(best
+        .into_iter()
+        .map(|(mut q, price, n)| {
+            q.pricing.total_amount = Value::String(price.to_decimal_string());
+            q.pricing.shipment_price = None;
+            q.pricing.shipment_tax = None;
+            (q, n)
+        })
+        .collect())
 }
 
 /// The services the settings allow, cheapest first, with the shopper's price.
@@ -195,11 +302,18 @@ pub fn select(settings: &ShippingSettings, quotes: &[Quotation]) -> Result<Vec<(
 }
 
 impl EasyParcel {
-    /// Every service EasyParcel offers for `route`, cached for a few minutes.
-    pub async fn quotations(&self, route: &Route) -> Result<Vec<Quotation>, EasyParcelError> {
-        if let Some(hit) = self.cache.get(route) {
-            return Ok(hit);
-        }
+    /// Every service EasyParcel offers for each of `parcels` on `route`, in
+    /// the same order, cached for a few minutes. The ones not cached are
+    /// asked about in one request. A parcel EasyParcel won't carry (too big,
+    /// say) gets no services.
+    ///
+    /// # Errors
+    /// EasyParcel failing, or refusing every parcel.
+    pub async fn quotations(
+        &self,
+        route: &Route,
+        parcels: &[Measures],
+    ) -> Result<Vec<Vec<Quotation>>, EasyParcelError> {
         #[derive(Deserialize)]
         struct Result {
             status: String,
@@ -208,25 +322,87 @@ impl EasyParcel {
             #[serde(default)]
             message: Option<String>,
         }
-        let weight_kg = route.weight_g.max(MIN_WEIGHT_G) as f64 / 1000.0;
-        let body = json!({"shipment": [{
-            "sender": {"postcode": route.origin_postcode, "subdivision_code": route.origin_subdivision, "country": "MY"},
-            "receiver": {"postcode": route.postcode, "subdivision_code": route.subdivision, "country": "MY"},
-            "weight": weight_kg,
-            "length": route.parcel.length_cm, "width": route.parcel.width_cm, "height": route.parcel.height_cm,
-        }]});
-        let results: Vec<Result> = self
-            .call(reqwest::Method::POST, "/shipment/quotations", Some(&body))
-            .await?;
-        let result = results
-            .into_iter()
-            .next()
-            .ok_or_else(|| EasyParcelError::Unavailable("no quotation result".into()))?;
-        if result.status != "success" {
-            return Err(EasyParcelError::Rejected(result.message.unwrap_or(result.status)));
+        let mut asking: Vec<Measures> = Vec::new();
+        for m in parcels {
+            if self.cache.get(&(route.clone(), *m)).is_none() && !asking.contains(m) {
+                asking.push(*m);
+            }
         }
-        self.cache.put(route.clone(), result.quotations.clone());
-        Ok(result.quotations)
+        let mut answered: HashMap<Measures, Vec<Quotation>> = HashMap::new();
+        if !asking.is_empty() {
+            let shipments: Vec<Value> = asking
+                .iter()
+                .map(|m| {
+                    let mut s = json!({
+                        "sender": {"postcode": route.origin_postcode, "subdivision_code": route.origin_subdivision, "country": "MY"},
+                        "receiver": {"postcode": route.postcode, "subdivision_code": route.subdivision, "country": "MY"},
+                    });
+                    s.as_object_mut()
+                        .expect("an object")
+                        .extend(m.json().as_object().cloned().unwrap_or_default());
+                    s
+                })
+                .collect();
+            let results: Vec<Result> = self
+                .call(
+                    reqwest::Method::POST,
+                    "/shipment/quotations",
+                    Some(&json!({"shipment": shipments})),
+                )
+                .await?;
+            if results.len() != asking.len() {
+                return Err(EasyParcelError::Unavailable(format!(
+                    "{} quotation results for {} parcels",
+                    results.len(),
+                    asking.len()
+                )));
+            }
+            let mut refusal = None;
+            for (m, result) in asking.iter().zip(results) {
+                if result.status == "success" {
+                    self.cache.put((route.clone(), *m), result.quotations.clone());
+                    answered.insert(*m, result.quotations);
+                } else {
+                    tracing::info!(parcel = ?m, reason = ?result.message, "EasyParcel won't price a parcel");
+                    refusal = Some(result.message.unwrap_or(result.status));
+                    answered.insert(*m, Vec::new());
+                }
+            }
+            if let Some(why) = refusal
+                && answered.values().all(Vec::is_empty)
+                && parcels.iter().all(|m| asking.contains(m))
+            {
+                return Err(EasyParcelError::Rejected(why));
+            }
+        }
+        Ok(parcels
+            .iter()
+            .map(|m| {
+                answered
+                    .get(m)
+                    .cloned()
+                    .or_else(|| self.cache.get(&(route.clone(), *m)))
+                    .unwrap_or_default()
+            })
+            .collect())
+    }
+
+    /// Each service that can carry every parcel of one of `plans`, priced for
+    /// the cheapest of those (then the fewest parcels), with that plan's
+    /// index. The quotation's price is the whole plan's.
+    ///
+    /// # Errors
+    /// As [`Self::quotations`].
+    pub async fn price_plans(&self, route: &Route, plans: &[Plan]) -> Result<Vec<(Quotation, usize)>, EasyParcelError> {
+        let mut distinct: Vec<Measures> = Vec::new();
+        for p in plans.iter().flat_map(|p| &p.parcels) {
+            let m = Measures::of(p);
+            if !distinct.contains(&m) {
+                distinct.push(m);
+            }
+        }
+        let quotes = self.quotations(route, &distinct).await?;
+        cheapest(plans, &distinct, &quotes)
     }
 
     /// The route for a shipment, if EasyParcel can price it: MYR, within
@@ -245,13 +421,11 @@ impl EasyParcel {
             origin_subdivision: settings.origin.subdivision.clone(),
             postcode: postcode.to_owned(),
             subdivision: subdivision.to_owned(),
-            weight_g: req.weight_g,
-            parcel: settings.parcel,
         })
     }
 
     /// The couriers EasyParcel offers from the ship-from address: to Kuala
-    /// Lumpur and within its own state, 1 kg in the default box. For admins
+    /// Lumpur and within its own state, 1 kg in a small box. For admins
     /// choosing which to offer; the settings' own courier filter isn't applied.
     ///
     /// # Errors
@@ -266,15 +440,13 @@ impl EasyParcel {
             origin_subdivision: settings.origin.subdivision.clone(),
             postcode: postcode.to_owned(),
             subdivision: subdivision.to_owned(),
-            weight_g: 1000,
-            parcel: settings.parcel,
         };
         let mut found: Vec<CourierChoice> = Vec::new();
         for r in [
             route("50450", "MY-14"),
             route(&settings.origin.postcode, &settings.origin.subdivision),
         ] {
-            for q in self.quotations(&r).await? {
+            for q in self.quotations(&r, &[SAMPLE]).await?.into_iter().flatten() {
                 let name = q
                     .courier
                     .service_name
@@ -304,17 +476,25 @@ impl EasyParcel {
             return Ok(Vec::new());
         };
         let wait = Duration::from_secs(self.cfg.quote_timeout_secs.max(1));
-        let quotes = tokio::time::timeout(wait, self.quotations(&route))
+        let priced = tokio::time::timeout(wait, self.price_plans(&route, &req.plans))
             .await
             .map_err(|_| EasyParcelError::Unavailable("timed out".into()))??;
+        let quotes: Vec<Quotation> = priced.iter().map(|(q, _)| q.clone()).collect();
         Ok(select(&settings, &quotes)?
             .into_iter()
-            .map(|(q, price)| ShippingOption {
-                id: format!("easyparcel:{}", q.courier.service_id),
-                adapter: "easyparcel".into(),
-                name: q.display_name(),
-                price,
-                details: None,
+            .map(|(q, price)| {
+                let plan = priced
+                    .iter()
+                    .find(|(p, _)| p.courier.service_id == q.courier.service_id)
+                    .map_or(0, |(_, n)| *n);
+                ShippingOption {
+                    id: format!("easyparcel:{}", q.courier.service_id),
+                    adapter: "easyparcel".into(),
+                    name: q.display_name(),
+                    price,
+                    details: None,
+                    parcels: req.plans[plan].parcels.clone(),
+                }
             })
             .collect())
     }
@@ -351,6 +531,97 @@ mod tests {
             "pricing": {"currency": "MYR", "total_amount": 17.35, "shipment_price": 15.8, "shipment_tax": 0.95},
         }))
         .unwrap()
+    }
+
+    fn priced(service_id: &str, amount: &str) -> Quotation {
+        serde_json::from_value(json!({
+            "courier": {"service_id": service_id, "service_name": service_id, "courier_id": "EP-CR1",
+                        "courier_name": "Co", "is_pickup": false, "is_dropoff": true},
+            "pricing": {"currency": "MYR", "total_amount": amount},
+        }))
+        .unwrap()
+    }
+
+    fn parcel(length_mm: i32) -> Parcel {
+        Parcel {
+            kind: crate::shipping::packing::ParcelKind::Box,
+            packaging_id: None,
+            name: "Box".into(),
+            size: crate::shipping::Size::new(length_mm, 100, 100),
+            weight_g: 500,
+            contents: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn each_service_gets_its_cheapest_packing() {
+        let (one, two, three) = (parcel(500), parcel(300), parcel(200));
+        let plans = [
+            Plan {
+                parcels: vec![one.clone()],
+            },
+            Plan {
+                parcels: vec![two.clone(), three.clone()],
+            },
+        ];
+        let distinct = [one, two, three].map(|p| Measures::of(&p));
+        let quotes = vec![
+            // One big parcel.
+            vec![
+                priced("A", "20.00"),
+                priced("B", "10.00"),
+                priced("D", "9.00"),
+                priced("E", "10.00"),
+            ],
+            // Two small ones.
+            vec![
+                priced("A", "8.00"),
+                priced("B", "8.00"),
+                priced("C", "5.00"),
+                priced("D", "1.00"),
+                priced("E", "5.00"),
+            ],
+            vec![
+                priced("A", "8.00"),
+                priced("B", "8.00"),
+                priced("C", "5.00"),
+                priced("E", "5.00"),
+            ],
+        ];
+        let mut got: Vec<(String, String, usize)> = cheapest(&plans, &distinct, &quotes)
+            .unwrap()
+            .into_iter()
+            .map(|(q, plan)| {
+                (
+                    q.courier.service_id.clone(),
+                    q.price().unwrap().to_decimal_string(),
+                    plan,
+                )
+            })
+            .collect();
+        got.sort();
+        let want = [
+            ("A", "16.00", 1),
+            ("B", "10.00", 0),
+            // Only takes small parcels.
+            ("C", "10.00", 1),
+            // Can't take the third parcel, so only the one big one.
+            ("D", "9.00", 0),
+            // The same price either way: fewer parcels.
+            ("E", "10.00", 0),
+        ]
+        .map(|(s, p, n)| (s.to_owned(), p.to_owned(), n));
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn parcels_are_sent_in_whole_centimetres_and_at_least_100_g() {
+        let mut p = parcel(301);
+        p.weight_g = 20;
+        let m = Measures::of(&p);
+        assert_eq!((m.length_cm, m.width_cm, m.weight_g), (31, 10, 100));
+        p.size = crate::shipping::Size::new(1, 1, 1);
+        assert_eq!(Measures::of(&p).height_cm, 1);
     }
 
     #[test]

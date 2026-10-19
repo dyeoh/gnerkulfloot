@@ -22,8 +22,10 @@ use crate::{
     mail::OrderEmail,
     money::Money,
     shipping::{
-        ShippingOption, pickup,
-        shipments::{self, ShipmentView},
+        ShippingOption,
+        parcels::{self, OrderParcel},
+        pickup,
+        shipments::ShipmentView,
     },
 };
 
@@ -92,8 +94,12 @@ pub struct OrderView {
     pub fulfilled_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
-    /// The parcel booked with a carrier, once there is one: courier and tracking.
+    /// The first parcel booked with a carrier, once there is one: courier and
+    /// tracking. Every parcel's are in `parcels`.
     pub shipment: Option<ShipmentView>,
+    /// What it's sent in, as chosen at checkout, each with its courier and
+    /// tracking once booked. Empty for pickup.
+    pub parcels: Vec<OrderParcel>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -202,7 +208,9 @@ pub async fn place(
         },
     )
     .await?;
-    let shipping = quote.shipping.clone().ok_or(CheckoutError::ShippingUnavailable)?;
+    let mut shipping = quote.shipping.clone().ok_or(CheckoutError::ShippingUnavailable)?;
+    // Kept as rows of their own, so staff can book and change them one by one.
+    let chosen_parcels = std::mem::take(&mut shipping.parcels);
 
     let mut tx = db.begin().await?;
 
@@ -287,6 +295,7 @@ pub async fn place(
         .execute(&mut *tx)
         .await?;
     }
+    parcels::save(&mut tx, id, &chosen_parcels).await?;
 
     // Queued in this transaction: sent only if the order commits, and not lost
     // if the server stops right after.
@@ -372,7 +381,8 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<OrderView, Checko
     })
     .collect();
 
-    let shipment = shipments::current(&mut *conn, id).await?;
+    let parcels = parcels::for_order(&mut *conn, id).await?;
+    let shipment = parcels.iter().find_map(|p| p.shipment.clone());
     let corrupt = |what: &str| CheckoutError::InvalidState(format!("order {id} has an unreadable {what}"));
     Ok(OrderView {
         id: o.id,
@@ -400,6 +410,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<OrderView, Checko
         fulfilled_at: o.fulfilled_at,
         created_at: o.created_at,
         shipment,
+        parcels,
     })
 }
 

@@ -40,6 +40,7 @@ impl ShippingAdapter for Pickup {
             // Snapshotted with the order, so moving the pickup point later
             // doesn't rewrite where past orders said to collect.
             details: Some(point.details()),
+            parcels: Vec::new(),
         }])
     }
 }

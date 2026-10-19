@@ -551,6 +551,27 @@ weight, added to the parcel. A new shop starts with EasyParcel's L (A3,
 295 × 395 mm) and XL (A2, 390 × 498 mm) flyers and no boxes: measure what you
 buy and correct them.
 
+**How an order is packed.** Checkout works out a few ways to pack the basket
+from each product's `packing`, each variant's `size` and `weight_g`, and the
+active flyers and boxes:
+
+- flyer items in flyers, boxed items as they are, fragile items in boxes;
+- boxed items in a flyer when they fit;
+- boxed and fragile items sharing boxes;
+- everything in boxes.
+
+A flyer is measured by what's in it (plus 1 cm); a box from outside (its
+inside plus 1 cm). EasyParcel prices every one of those parcels, and each
+courier is offered at its cheapest packing. Flat rates go with the packing
+that weighs least as charged. The shipping option says which parcels it is
+(`parcels`: `kind` `satchel` | `box` | `own_box`, `name`, `size`, `weight_g`,
+`contents`), and the order keeps them as its `parcels`.
+
+- Fragile items with no boxes on the list go at their own size: wrap them well.
+- An item with no `size` is packed as if it took no room.
+- A basket of more than 20 units is priced as one box of its combined size, so
+  that checkout stays quick. Split it before booking.
+
 ### EasyParcel
 
 [EasyParcel](https://easyparcel.com/my/) books Malaysian couriers (J&T, Pos
@@ -595,31 +616,31 @@ or unused for too long), the status says so and an admin connects again.
 
 | Endpoint | What |
 |---|---|
-| `GET` / `PUT /v1/admin/shipping/settings` | `origin` (name, phone, address, `postcode`, `subdivision` such as `MY-13`, `country`), `parcel` (the box every basket is quoted in, cm), `service_method` (`dropoff` or `pickup`), `max_options` (how many couriers checkout shows), `couriers` (EasyParcel courier ids to offer; empty = all), `markup` (`percent_bp`, `fixed`, `round_up_to`) |
+| `GET` / `PUT /v1/admin/shipping/settings` | `origin` (name, phone, address, `postcode`, `subdivision` such as `MY-13`, `country`), `service_method` (`dropoff` or `pickup`), `max_options` (how many couriers checkout shows), `couriers` (EasyParcel courier ids to offer; empty = all), `markup` (`percent_bp`, `fixed`, `round_up_to`) |
 | `GET /v1/admin/shipping/easyparcel/couriers` | the couriers EasyParcel offers from your ship-from address, `[{courier_id, name}]`: put the ones to offer in `couriers` |
 
 Nothing is offered at checkout until the origin postcode and state are set.
 Shoppers pay the courier's price (which includes SST) × (1 + `percent_bp` /
 10000) + `fixed`, rounded up to a multiple of `round_up_to`; all zeros is the
-courier's price. The basket's weight is the sum of its SKUs' `weight_g`, at
-least 100 g, in the default box. Couriers charge the higher of actual and
-volumetric weight, so set a box that fits a typical order.
+courier's price. Each parcel is priced at its size in whole centimetres and
+its weight, at least 100 g (see [Flyers and boxes](#flyers-and-boxes)).
 
 **4. Offer live prices at checkout** by adding `easyparcel` to the shipping
 `methods` (see [Shipping methods](#shipping-methods)).
 
 Options look like `{"id": "easyparcel:EP-CS050", "name": "J&T Express (3 days)", "price": …}`,
-merged with the other adapters' options, cheapest first. EasyParcel prices
-only MYR orders within Malaysia. Answers are cached for five minutes per
-route. If EasyParcel is slow (`quote_timeout_secs`, 5 by default) or failing,
+merged with the other adapters' options, cheapest first, with the `parcels`
+they're priced for. EasyParcel prices only MYR orders within Malaysia.
+Answers are cached for five minutes per route and parcel, and every parcel
+not cached is asked about in one request. If EasyParcel is slow (`quote_timeout_secs`, 5 by default) or failing,
 checkout carries on with the other adapters' options. Leave `easyparcel` out
 of `methods` to keep your own flat rates at checkout and only book through
 EasyParcel.
 
 **Compare before choosing.** `gnerkulfloot shipping compare` prints your
 cheapest flat rate next to the cheapest EasyParcel courier (and what checkout
-would charge after the markup) for major towns at 0.3–5 kg, from the
-ship-from address. `--weights 500,2000` and `--to 50450:Kuala Lumpur,88000:Sabah`
+would charge after the markup) for major towns at 0.3–5 kg, each in the
+smallest flyer it fits, from the ship-from address. `--weights 500,2000` and `--to 50450:Kuala Lumpur,88000:Sabah`
 change the grid. With Docker: `docker compose exec app gnerkulfloot shipping compare`.
 
 **5. Book shipments** (staff). Booking **charges the EasyParcel wallet**, so
@@ -627,22 +648,25 @@ it only happens when staff ask:
 
 | Endpoint | What |
 |---|---|
-| `GET /v1/admin/orders/{id}/shipment/quotes` | the services you could book for this order, at cost, cheapest first; `chosen_at_checkout` marks the shopper's pick |
-| `POST /v1/admin/orders/{id}/shipment` | book: `{"service_id"?, "collection_date"?}`. Defaults to the shopper's EasyParcel choice (required if they picked a flat rate) and tomorrow. Returns the order with `shipments[0].label_url` (the PDF to print), `tracking_number` and `cost`, and marks it sent. Send an `Idempotency-Key` to retry safely. |
-| `POST /v1/admin/orders/{id}/shipment/cancel` | cancel: EasyParcel refunds the wallet and the order is paid again. Refused once the courier has it, or 7 days after the collection date. |
+| `GET /v1/admin/orders/{id}/shipment/quotes` | the services you could book for this order's parcels, at cost for them all, cheapest first; `chosen_at_checkout` marks the shopper's pick |
+| `POST /v1/admin/orders/{id}/shipment` | book every parcel not booked yet: `{"service_id"?, "collection_date"?}`. Defaults to the shopper's EasyParcel choice (required if they picked a flat rate) and tomorrow. Returns the order with a shipment per parcel in `shipments` (`parcel_id`, `label_url`: the PDF to print, `tracking_number`, `cost`), and marks it sent once every parcel is booked. Send an `Idempotency-Key` to retry safely. |
+| `POST /v1/admin/orders/{id}/shipment/cancel` | cancel every booked parcel: EasyParcel refunds the wallet and the order is paid again. Refused once the courier has it, or 7 days after the collection date. |
 
-The shopper's order shows `shipment` (courier, `tracking_number`,
-`tracking_url`) and they're emailed it; labels and costs are only for staff.
+The shopper's order shows each of its `parcels` with its `shipment` (courier,
+`tracking_number`, `tracking_url`), and `shipment` for the first, and they're
+emailed them; labels and costs are only for staff. If EasyParcel books some
+parcels and refuses others, the booked ones stay booked and booking again
+books the rest.
 The ship-from address needs a name, phone, address and city as well as a
 postcode and state for the label.
 
-An order has at most one live shipment, enforced by the database, so a double
+A parcel has at most one live shipment, enforced by the database, so a double
 click or two people booking at once can't pay twice. If EasyParcel's answer
 is lost (a timeout), the booking answers `booking_unconfirmed` and stays
 pending, without being booked again, until EasyParcel says what happened.
 Refusals (`easyparcel_rejected` with EasyParcel's reason,
 `insufficient_balance`) can be retried. The worker looks for a lost booking
-among EasyParcel's recent shipments after five minutes (by the order id we
+among EasyParcel's recent shipments after five minutes (by the shipment id we
 send as its `reference`): found, it's recorded as booked; still missing after
 half an hour, it's marked failed and can be booked again.
 

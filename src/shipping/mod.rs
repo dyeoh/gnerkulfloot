@@ -11,6 +11,7 @@ pub mod easyparcel;
 mod flat_rate;
 pub mod packagings;
 pub mod packing;
+pub mod parcels;
 pub mod pickup;
 pub mod settings;
 pub mod shipments;
@@ -109,9 +110,13 @@ impl Size {
 pub struct ShipmentRequest {
     pub currency: Currency,
     pub destination: Destination,
+    /// What the items weigh together, for rates by weight.
     pub weight_g: i64,
     /// Order subtotal, for free-shipping thresholds.
     pub subtotal: Money,
+    /// The ways the items can be packed ([`packing::plans`]). An adapter that
+    /// prices parcels picks one per option and says which in its `parcels`.
+    pub plans: Vec<packing::Plan>,
 }
 
 /// One way to ship an order, with its price.
@@ -125,6 +130,9 @@ pub struct ShippingOption {
     /// More for the shopper, e.g. where and when to pick up.
     #[serde(default)]
     pub details: Option<String>,
+    /// The parcels it's priced for, and what goes in each. Empty for pickup.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parcels: Vec<packing::Parcel>,
 }
 
 impl ShippingOption {
@@ -181,7 +189,8 @@ pub fn from_config(cfg: &ShippingConfig, db: &PgPool, public_url: Option<&str>) 
 }
 
 /// Asks the adapters for the switched-on `methods` and merges their options,
-/// cheapest first.
+/// cheapest first. A delivery whose adapter doesn't price parcels (flat rates)
+/// goes in the packing most likely cheapest.
 pub async fn quote_all(
     adapters: &[Arc<dyn ShippingAdapter>],
     methods: &[ShippingMethod],
@@ -190,6 +199,12 @@ pub async fn quote_all(
     let mut options = Vec::new();
     for adapter in adapters.iter().filter(|a| methods.iter().any(|m| m.id() == a.id())) {
         options.extend(adapter.quote(req).await?);
+    }
+    let guess = packing::best_guess(&req.plans)
+        .map(|p| p.parcels.clone())
+        .unwrap_or_default();
+    for o in options.iter_mut().filter(|o| !o.is_pickup() && o.parcels.is_empty()) {
+        o.parcels.clone_from(&guess);
     }
     options.sort_by(|a, b| a.price.amount.cmp(&b.price.amount).then_with(|| a.name.cmp(&b.name)));
     Ok(options)

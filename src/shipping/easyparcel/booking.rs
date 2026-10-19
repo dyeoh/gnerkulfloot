@@ -1,12 +1,13 @@
-//! Booking an order's parcel with EasyParcel, which charges the shop's
-//! EasyParcel wallet, and cancelling it, which refunds the wallet.
+//! Booking an order's parcels with EasyParcel, which charges the shop's
+//! EasyParcel wallet, and cancelling them, which refunds the wallet.
 //!
 //! Booking moves money, so it only ever happens when staff ask (never as a
-//! job), and never twice: a `booking` row is written before EasyParcel is
-//! called, and the database allows only one live shipment per order. If
-//! EasyParcel's answer is lost (a timeout, a crash), the row stays `booking`
-//! and the tracking sweep finds out from EasyParcel what happened; nobody books
-//! again in the meantime.
+//! job), and never twice: a `booking` row is written for each parcel before
+//! EasyParcel is called, and the database allows only one live shipment per
+//! parcel. The parcels still to book go in one request, each with its
+//! shipment's id as the reference. If EasyParcel's answer is lost (a timeout,
+//! a crash), the rows stay `booking` and the tracking sweep finds out from
+//! EasyParcel what happened; nobody books again in the meantime.
 
 use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,7 @@ use uuid::Uuid;
 
 use super::{
     EasyParcel, EasyParcelError,
-    quote::{self, Route, amount},
+    quote::{self, Measures, Route, amount},
 };
 use crate::{
     checkout::{
@@ -28,6 +29,8 @@ use crate::{
     money::Money,
     shipping::{
         Destination, ShipmentRequest,
+        packing::{Parcel, Plan},
+        parcels,
         settings::{self, Origin, ShippingSettings},
     },
 };
@@ -62,7 +65,7 @@ pub struct ServiceQuote {
 pub enum BookingError {
     #[error("only paid orders can be shipped; this one is {0}")]
     NotPaid(String),
-    #[error("this order already has a shipment; cancel it first")]
+    #[error("every parcel of this order is booked already; cancel them first")]
     AlreadyBooked,
     #[error("there's no shipment to cancel")]
     NoShipment,
@@ -203,19 +206,21 @@ fn tomorrow() -> Date {
     (OffsetDateTime::now_utc().to_offset(myt) + Duration::days(1)).date()
 }
 
-/// What the order's parcel weighs, from its SKUs' weights now.
-async fn order_weight_g(conn: &mut sqlx::PgConnection, order_id: Uuid) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT COALESCE(SUM(s.weight_g::BIGINT * l.quantity), 0)::BIGINT AS "grams!"
-           FROM order_lines l JOIN skus s ON s.id = l.sku_id WHERE l.order_id = $1"#,
+/// The order's parcels with no booking under way or made.
+async fn parcels_to_book(conn: &mut sqlx::PgConnection, order_id: Uuid) -> Result<Vec<(Uuid, Parcel)>, sqlx::Error> {
+    let live = sqlx::query_scalar!(
+        "SELECT parcel_id FROM shipments WHERE order_id = $1 AND status IN ('booking', 'booked')",
         order_id
     )
-    .fetch_one(conn)
-    .await
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut all = parcels::load(conn, order_id).await?;
+    all.retain(|(id, _)| !live.contains(id));
+    Ok(all)
 }
 
 impl EasyParcel {
-    fn route_for_order(&self, settings: &ShippingSettings, order: &OrderView, weight_g: i64) -> Option<Route> {
+    fn route_for_order(settings: &ShippingSettings, order: &OrderView) -> Option<Route> {
         let a = &order.shipping_address;
         let req = ShipmentRequest {
             currency: Currency::MYR,
@@ -224,13 +229,16 @@ impl EasyParcel {
                 state: a.state.to_uppercase(),
                 postcode: a.postcode.clone(),
             },
-            weight_g,
+            weight_g: 0,
             subtotal: order.subtotal,
+            plans: Vec::new(),
         };
         EasyParcel::route_for(settings, &req)
     }
 
-    /// The services staff can book for a paid order, cheapest first, at cost.
+    /// The services staff can book for a paid order's parcels still to book
+    /// (or all of them, once they're booked), cheapest first, at cost for
+    /// them all.
     pub async fn quotes_for_order(&self, order_id: Uuid) -> Result<Vec<ServiceQuote>, BookingError> {
         let mut conn = self.db.acquire().await?;
         let order = orders::load(&mut conn, order_id).await?;
@@ -238,13 +246,27 @@ impl EasyParcel {
             return Err(BookingError::NotShippable);
         }
         let mut settings = settings::load(&mut conn).await?;
-        let weight_g = order_weight_g(&mut conn, order_id).await?;
+        let mut to_book = parcels_to_book(&mut conn, order_id).await?;
+        if to_book.is_empty() {
+            to_book = parcels::load(&mut conn, order_id).await?;
+        }
         // Not held across the call to EasyParcel.
         drop(conn);
-        let Some(route) = self.route_for_order(&settings, &order, weight_g) else {
+        let Some(route) = Self::route_for_order(&settings, &order) else {
             return Ok(Vec::new());
         };
-        let quotes = self.quotations(&route).await?;
+        if to_book.is_empty() {
+            return Ok(Vec::new());
+        }
+        let plan = Plan {
+            parcels: to_book.into_iter().map(|(_, p)| p).collect(),
+        };
+        let quotes: Vec<_> = self
+            .price_plans(&route, &[plan])
+            .await?
+            .into_iter()
+            .map(|(q, _)| q)
+            .collect();
         // Staff see every service the settings allow, at what it costs the shop.
         settings.max_options = 20;
         settings.markup = settings::Markup {
@@ -266,11 +288,14 @@ impl EasyParcel {
             .collect())
     }
 
-    /// Books the parcel for a paid order and marks the order sent.
+    /// Books the paid order's parcels that aren't booked yet, all with one
+    /// service, and marks the order sent once every parcel is.
     ///
     /// # Errors
-    /// See [`BookingError`]. On `Unconfirmed`, the shipment stays `booking`
-    /// until the sweep learns from EasyParcel whether it went through.
+    /// See [`BookingError`]. On `Unconfirmed`, the shipments stay `booking`
+    /// until the sweep learns from EasyParcel whether they went through. When
+    /// EasyParcel refuses some parcels and books the rest, the booked ones are
+    /// kept and the refusal returned: booking again books the others.
     pub async fn book(
         &self,
         order_id: Uuid,
@@ -325,31 +350,42 @@ impl EasyParcel {
         } else {
             String::new()
         };
-        let weight_g = order_weight_g(&mut conn, order_id).await?.max(100);
-
         // Written before EasyParcel is asked, so a second booking is refused
         // by the database even while this one is in flight.
-        let shipment_id = Uuid::now_v7();
-        let inserted = sqlx::query!(
-            "INSERT INTO shipments (id, order_id, adapter, service_id, service_name, status, idempotency_key, collection_date, booked_by)
-             VALUES ($1, $2, 'easyparcel', $3, $4, 'booking', $5, $6, $7)",
-            shipment_id,
-            order_id,
-            service_id,
-            service_name,
-            idempotency_key,
-            collection_date,
-            staff_id,
-        )
-        .execute(&mut *conn)
-        .await;
-        match inserted {
-            Err(sqlx::Error::Database(e)) if e.is_unique_violation() => return Err(BookingError::AlreadyBooked),
-            other => other?,
-        };
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        let to_book = parcels_to_book(&mut tx, order_id).await?;
+        if to_book.is_empty() {
+            return Err(BookingError::AlreadyBooked);
+        }
+        let mut booking = Vec::with_capacity(to_book.len());
+        for (parcel_id, parcel) in to_book {
+            let shipment_id = Uuid::now_v7();
+            let inserted = sqlx::query!(
+                "INSERT INTO shipments (id, order_id, parcel_id, adapter, service_id, service_name, status, idempotency_key,
+                                        collection_date, booked_by)
+                 VALUES ($1, $2, $3, 'easyparcel', $4, $5, 'booking', $6, $7, $8)",
+                shipment_id,
+                order_id,
+                parcel_id,
+                service_id,
+                service_name,
+                idempotency_key,
+                collection_date,
+                staff_id,
+            )
+            .execute(&mut *tx)
+            .await;
+            match inserted {
+                Err(sqlx::Error::Database(e)) if e.is_unique_violation() => return Err(BookingError::AlreadyBooked),
+                other => other?,
+            };
+            booking.push((shipment_id, parcel));
+        }
+        tx.commit().await?;
         drop(conn);
 
-        let body = submit_body(&settings, &order, &service_id, collection_date, weight_g);
+        let ids: Vec<Uuid> = booking.iter().map(|(id, _)| *id).collect();
+        let body = submit_body(&settings, &order, &service_id, collection_date, &booking);
         let answer = self
             .call::<Vec<SubmitResult>>(reqwest::Method::POST, "/shipment/submit_orders", Some(&body))
             .await;
@@ -357,49 +393,69 @@ impl EasyParcel {
             Ok(results) => results,
             // Refused before anything was booked: the login, or EasyParcel said no.
             Err(e @ (EasyParcelError::NotConnected | EasyParcelError::Reconnect | EasyParcelError::Rejected(_))) => {
-                self.fail(shipment_id, &e.to_string()).await?;
+                for id in &ids {
+                    self.fail(*id, &e.to_string()).await?;
+                }
                 return Err(refusal(e));
             }
             Err(e) => return Err(BookingError::Unconfirmed(e.to_string())),
         };
         let order_number = result
-            .first()
-            .and_then(|r| r.order_details.as_ref())
+            .iter()
+            .find_map(|r| r.order_details.as_ref())
             .and_then(|o| o.order_number.clone());
-        let Some(s) = result.into_iter().next().and_then(|r| r.shipments.into_iter().next()) else {
-            return Err(BookingError::Unconfirmed("no shipment in EasyParcel's answer".into()));
-        };
-        if s.status != "success" {
-            let why = reasons(&s);
-            self.fail(shipment_id, &why).await?;
+        // In the order they were sent.
+        let mut answers = result.into_iter().flat_map(|r| r.shipments);
+        let mut refused = None;
+        let mut unanswered = false;
+        for id in ids {
+            let Some(s) = answers.next() else {
+                // Left `booking`, for the sweep to find out about.
+                unanswered = true;
+                continue;
+            };
+            if s.status != "success" {
+                let why = reasons(&s);
+                self.fail(id, &why).await?;
+                refused = Some(why);
+                continue;
+            }
+            let cost = s
+                .pricing_breakdown
+                .as_ref()
+                .and_then(|p| Currency::from_code(&p.currency_code).map(|c| (p, c)))
+                .map(|(p, c)| amount(&p.total_paid_amount, c))
+                .transpose()?;
+            self.record_booked(
+                id,
+                order_id,
+                Booked {
+                    carrier_order_number: order_number.clone(),
+                    shipment_number: s.shipment_number,
+                    courier_name: s.courier.unwrap_or_default(),
+                    awb_number: s.awb_number,
+                    awb_url: s.awb_url,
+                    tracking_url: s.tracking_url,
+                    cost,
+                },
+            )
+            .await?;
+            tracing::info!(order_id = %order_id, shipment_id = %id, "EasyParcel shipment booked");
+        }
+        if let Some(why) = refused {
             return Err(refusal(EasyParcelError::Rejected(why)));
         }
-        let cost = s
-            .pricing_breakdown
-            .as_ref()
-            .and_then(|p| Currency::from_code(&p.currency_code).map(|c| (p, c)))
-            .map(|(p, c)| amount(&p.total_paid_amount, c))
-            .transpose()?;
-        self.record_booked(
-            shipment_id,
-            order_id,
-            Booked {
-                carrier_order_number: order_number,
-                shipment_number: s.shipment_number,
-                courier_name: s.courier.unwrap_or_default(),
-                awb_number: s.awb_number,
-                awb_url: s.awb_url,
-                tracking_url: s.tracking_url,
-                cost,
-            },
-        )
-        .await?;
-        tracing::info!(order_id = %order_id, shipment_id = %shipment_id, "EasyParcel shipment booked");
+        if unanswered {
+            return Err(BookingError::Unconfirmed(
+                "not every parcel is in EasyParcel's answer".into(),
+            ));
+        }
         Ok(())
     }
 
     /// Records a booking EasyParcel confirmed: the shipment is booked, the
-    /// order sent, and the shopper emailed once there's a tracking number.
+    /// order sent once every parcel is, and the shopper emailed once there's
+    /// a tracking number.
     pub(super) async fn record_booked(&self, shipment_id: Uuid, order_id: Uuid, b: Booked) -> Result<(), sqlx::Error> {
         let mut tx = self.db.begin().await?;
         sqlx::query!(
@@ -420,7 +476,10 @@ impl EasyParcel {
         .execute(&mut *tx)
         .await?;
         sqlx::query!(
-            "UPDATE orders SET status = 'fulfilled', fulfilled_at = now(), updated_at = now() WHERE id = $1 AND status = 'paid'",
+            "UPDATE orders SET status = 'fulfilled', fulfilled_at = now(), updated_at = now()
+             WHERE id = $1 AND status = 'paid'
+               AND NOT EXISTS (SELECT 1 FROM order_parcels p WHERE p.order_id = $1 AND NOT EXISTS (
+                   SELECT 1 FROM shipments s WHERE s.parcel_id = p.id AND s.status = 'booked'))",
             order_id
         )
         .execute(&mut *tx)
@@ -449,56 +508,77 @@ impl EasyParcel {
         Ok(())
     }
 
-    /// Cancels the order's booked shipment. EasyParcel refunds the wallet, and
-    /// the order goes back to paid, ready to book again.
+    /// Cancels the order's booked shipments. EasyParcel refunds the wallet,
+    /// and the order goes back to paid, ready to book again.
     ///
     /// # Errors
     /// `NoShipment` without a booked one; `EasyParcel(Rejected)` when EasyParcel
-    /// won't (already collected, or past its 7-day window).
+    /// won't cancel one (already collected, or past its 7-day window). The
+    /// ones it did cancel stay cancelled.
     pub async fn cancel(&self, order_id: Uuid) -> Result<(), BookingError> {
-        let row = sqlx::query!(
-            "SELECT id, shipment_number FROM shipments WHERE order_id = $1 AND status = 'booked'",
+        let rows = sqlx::query!(
+            r#"SELECT id, shipment_number AS "shipment_number!" FROM shipments
+               WHERE order_id = $1 AND status = 'booked' AND shipment_number IS NOT NULL"#,
             order_id
         )
-        .fetch_optional(&self.db)
-        .await?
-        .ok_or(BookingError::NoShipment)?;
-        let number = row.shipment_number.ok_or(BookingError::NoShipment)?;
+        .fetch_all(&self.db)
+        .await?;
+        if rows.is_empty() {
+            return Err(BookingError::NoShipment);
+        }
         #[derive(Deserialize)]
         struct Cancelled {
             status: String,
             message: Option<String>,
+            shipment_number: Option<String>,
         }
+        let list: Vec<Value> = rows
+            .iter()
+            .map(|r| json!({"shipment_number": r.shipment_number}))
+            .collect();
         let results: Vec<Cancelled> = self
             .call(
                 reqwest::Method::POST,
                 "/shipment/cancel",
-                Some(&json!({"cancel_list": [{"shipment_number": number}]})),
+                Some(&json!({"cancel_list": list})),
             )
             .await?;
-        let result = results
-            .into_iter()
-            .next()
-            .ok_or_else(|| EasyParcelError::Unavailable("no answer about the cancellation".into()))?;
-        if result.status != "success" {
-            return Err(EasyParcelError::Rejected(result.message.unwrap_or(result.status)).into());
-        }
         let mut tx = self.db.begin().await?;
+        let mut refused = None;
+        for (n, row) in rows.iter().enumerate() {
+            // By shipment number when EasyParcel says, otherwise in the order asked.
+            let result = results
+                .iter()
+                .find(|c| c.shipment_number.as_deref() == Some(&row.shipment_number))
+                .or_else(|| results.get(n));
+            match result {
+                Some(c) if c.status == "success" => {
+                    sqlx::query!(
+                        "UPDATE shipments SET status = 'cancelled', next_check_at = NULL, updated_at = now() WHERE id = $1",
+                        row.id
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                    tracing::info!(order_id = %order_id, shipment = %row.shipment_number, "EasyParcel shipment cancelled");
+                }
+                Some(c) => refused = Some(c.message.clone().unwrap_or_else(|| c.status.clone())),
+                None => refused = Some("no answer about the cancellation".into()),
+            }
+        }
         sqlx::query!(
-            "UPDATE shipments SET status = 'cancelled', next_check_at = NULL, updated_at = now() WHERE id = $1",
-            row.id
-        )
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query!(
-            "UPDATE orders SET status = 'paid', fulfilled_at = NULL, updated_at = now() WHERE id = $1 AND status = 'fulfilled'",
+            "UPDATE orders SET status = 'paid', fulfilled_at = NULL, updated_at = now()
+             WHERE id = $1 AND status = 'fulfilled'
+               AND EXISTS (SELECT 1 FROM order_parcels p WHERE p.order_id = $1 AND NOT EXISTS (
+                   SELECT 1 FROM shipments s WHERE s.parcel_id = p.id AND s.status = 'booked'))",
             order_id
         )
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        tracing::info!(order_id = %order_id, shipment = %number, "EasyParcel shipment cancelled");
-        Ok(())
+        match refused {
+            Some(why) => Err(EasyParcelError::Rejected(why).into()),
+            None => Ok(()),
+        }
     }
 }
 
@@ -516,55 +596,76 @@ fn refusal(e: EasyParcelError) -> BookingError {
     }
 }
 
-fn submit_body(settings: &ShippingSettings, order: &OrderView, service_id: &str, date: Date, weight_g: i64) -> Value {
-    let p = settings.parcel;
+fn submit_body(
+    settings: &ShippingSettings,
+    order: &OrderView,
+    service_id: &str,
+    date: Date,
+    parcels: &[(Uuid, Parcel)],
+) -> Value {
     let kg = |g: i64| g as f64 / 1000.0;
-    let units: i64 = order.lines.iter().map(|l| i64::from(l.quantity)).sum::<i64>().max(1);
     let o = &settings.origin;
     let a = &order.shipping_address;
     let (sender_cc, sender_phone) = phone(&o.phone);
     let (receiver_cc, receiver_phone) = phone(&a.phone);
-    let items: Vec<Value> = order
-        .lines
+    let shipments: Vec<Value> = parcels
         .iter()
-        .map(|l| {
-            let content = if l.sku_name.is_empty() {
-                l.product_name.clone()
-            } else {
-                format!("{} ({})", l.product_name, l.sku_name)
-            };
-            json!({
-                "content": content,
-                // Per unit: the parcel's weight spread over its units.
-                "weight": kg(weight_g / units).max(0.01),
-                "length": p.length_cm, "width": p.width_cm, "height": p.height_cm,
-                "currency_code": l.unit_price.currency.code(),
-                "value": l.unit_price.to_decimal_string().parse::<f64>().unwrap_or(0.0),
-                "quantity": l.quantity,
-            })
+        .map(|(shipment_id, parcel)| {
+            let m = Measures::of(parcel);
+            let units: i64 = parcel
+                .contents
+                .iter()
+                .map(|c| i64::from(c.quantity))
+                .sum::<i64>()
+                .max(1);
+            let items: Vec<Value> = parcel
+                .contents
+                .iter()
+                .filter_map(|c| order.lines.iter().find(|l| l.sku_id == c.sku_id).map(|l| (c, l)))
+                .map(|(c, l)| {
+                    let content = if l.sku_name.is_empty() {
+                        l.product_name.clone()
+                    } else {
+                        format!("{} ({})", l.product_name, l.sku_name)
+                    };
+                    json!({
+                        "content": content,
+                        // Per unit: the parcel's weight spread over its units.
+                        "weight": kg(m.weight_g / units).max(0.01),
+                        "length": m.length_cm, "width": m.width_cm, "height": m.height_cm,
+                        "currency_code": l.unit_price.currency.code(),
+                        "value": l.unit_price.to_decimal_string().parse::<f64>().unwrap_or(0.0),
+                        "quantity": c.quantity,
+                    })
+                })
+                .collect();
+            let mut shipment = json!({
+                "service_id": service_id,
+                "collection_date": date.to_string(),
+                // Our shipment's id, so a lost answer can be matched up later.
+                "reference": shipment_id.to_string(),
+                "item": items,
+                "sender": {
+                    "name": o.name, "phone_number_country_code": sender_cc, "phone_number": sender_phone,
+                    "address_1": o.address_1, "address_2": o.address_2, "postcode": o.postcode, "city": o.city,
+                    "country_code": o.country,
+                },
+                "receiver": {
+                    "name": a.name, "phone_number_country_code": receiver_cc, "phone_number": receiver_phone,
+                    "address_1": a.line1, "address_2": a.line2, "postcode": a.postcode, "city": a.city,
+                    "country_code": a.country,
+                },
+                // No paid extras: the shop sends its own tracking emails.
+                "feature": {},
+            });
+            shipment
+                .as_object_mut()
+                .expect("an object")
+                .extend(m.json().as_object().cloned().unwrap_or_default());
+            shipment
         })
         .collect();
-    json!({"shipment": [{
-        "service_id": service_id,
-        "collection_date": date.to_string(),
-        // Our order id, so a lost answer can be matched up later.
-        "reference": order.id.to_string(),
-        "weight": kg(weight_g),
-        "length": p.length_cm, "width": p.width_cm, "height": p.height_cm,
-        "item": items,
-        "sender": {
-            "name": o.name, "phone_number_country_code": sender_cc, "phone_number": sender_phone,
-            "address_1": o.address_1, "address_2": o.address_2, "postcode": o.postcode, "city": o.city,
-            "country_code": o.country,
-        },
-        "receiver": {
-            "name": a.name, "phone_number_country_code": receiver_cc, "phone_number": receiver_phone,
-            "address_1": a.line1, "address_2": a.line2, "postcode": a.postcode, "city": a.city,
-            "country_code": a.country,
-        },
-        // No paid extras: the shop sends its own tracking emails.
-        "feature": {},
-    }]})
+    json!({ "shipment": shipments })
 }
 
 #[cfg(test)]

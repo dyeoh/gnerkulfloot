@@ -1,6 +1,9 @@
-//! Parcels booked with a carrier for an order: the record of what was booked,
-//! what it cost, its label and where it is. Shoppers see the courier and
+//! An order's parcels as booked with a carrier: the record of what was
+//! booked, what it cost, its label and where it is. Each parcel is booked on
+//! its own. Shoppers see the courier and
 //! tracking; staff also see the label and the cost.
+
+use std::collections::HashMap;
 
 use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
@@ -24,7 +27,7 @@ pub enum ShipmentStatus {
     Cancelled,
 }
 
-/// A booked parcel, as the shopper sees it on their order.
+/// A booked parcel's courier and tracking, as the shopper sees it.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct ShipmentView {
     /// e.g. "J&T Express".
@@ -55,6 +58,8 @@ pub struct ShipmentEvent {
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct AdminShipment {
     pub id: Uuid,
+    /// The parcel it's for, one of the order's `parcels`.
+    pub parcel_id: Uuid,
     pub adapter: String,
     pub status: ShipmentStatus,
     pub service_id: String,
@@ -87,7 +92,7 @@ pub struct AdminShipment {
 /// Every shipment for an order, newest first.
 pub async fn for_order(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<AdminShipment>, sqlx::Error> {
     let rows = sqlx::query!(
-        r#"SELECT s.id, s.adapter, s.status AS "status: ShipmentStatus", s.service_id, s.service_name, s.courier_name,
+        r#"SELECT s.id, s.parcel_id, s.adapter, s.status AS "status: ShipmentStatus", s.service_id, s.service_name, s.courier_name,
                   s.failure, s.shipment_number, s.awb_number, s.awb_url, s.tracking_url, s.cost_amount, s.cost_currency,
                   s.collection_date, s.tracking_status_code, s.tracking_status, s.delivered_at, u.email AS "booked_by?",
                   s.booked_at, s.created_at
@@ -101,6 +106,7 @@ pub async fn for_order(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<Ad
         .into_iter()
         .map(|r| AdminShipment {
             id: r.id,
+            parcel_id: r.parcel_id,
             adapter: r.adapter,
             status: r.status,
             service_id: r.service_id,
@@ -126,33 +132,44 @@ pub async fn for_order(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<Ad
         .collect())
 }
 
-/// The order's booked shipment, as the shopper sees it.
-pub async fn current(conn: &mut PgConnection, order_id: Uuid) -> Result<Option<ShipmentView>, sqlx::Error> {
-    let Some(s) = sqlx::query!(
-        r#"SELECT id, CASE WHEN service_name <> '' THEN service_name ELSE courier_name END AS "courier!",
+/// The order's booked shipments, as the shopper sees them, by parcel.
+pub async fn booked(conn: &mut PgConnection, order_id: Uuid) -> Result<HashMap<Uuid, ShipmentView>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT id, parcel_id, CASE WHEN service_name <> '' THEN service_name ELSE courier_name END AS "courier!",
                   awb_number, tracking_url, tracking_status, delivered_at
            FROM shipments WHERE order_id = $1 AND status = 'booked'"#,
         order_id
     )
-    .fetch_optional(&mut *conn)
-    .await?
-    else {
-        return Ok(None);
-    };
-    let events = sqlx::query_as!(
-        ShipmentEvent,
-        r#"SELECT status, location, occurred_at AS at FROM shipment_events
-           WHERE shipment_id = $1 ORDER BY occurred_at, status_code"#,
-        s.id
+    .fetch_all(&mut *conn)
+    .await?;
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    let events = sqlx::query!(
+        r#"SELECT shipment_id, status, location, occurred_at FROM shipment_events
+           WHERE shipment_id = ANY($1) ORDER BY occurred_at, status_code"#,
+        &ids
     )
     .fetch_all(conn)
     .await?;
-    Ok(Some(ShipmentView {
-        courier: s.courier,
-        tracking_number: s.awb_number,
-        tracking_url: s.tracking_url,
-        status: s.tracking_status,
-        delivered_at: s.delivered_at,
-        events,
-    }))
+    Ok(rows
+        .into_iter()
+        .map(|s| {
+            let view = ShipmentView {
+                courier: s.courier,
+                tracking_number: s.awb_number,
+                tracking_url: s.tracking_url,
+                status: s.tracking_status,
+                delivered_at: s.delivered_at,
+                events: events
+                    .iter()
+                    .filter(|e| e.shipment_id == s.id)
+                    .map(|e| ShipmentEvent {
+                        status: e.status.clone(),
+                        location: e.location.clone(),
+                        at: e.occurred_at,
+                    })
+                    .collect(),
+            };
+            (s.parcel_id, view)
+        })
+        .collect())
 }

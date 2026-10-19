@@ -8,8 +8,15 @@
     <p>{{ pickup_details }}</p>
     <p>Bring your order number, <strong>#{{ number }}</strong>, when you come.</p>
     {% elif shipped %}
+    {% if parcels | length > 1 %}
+    <p>Your order <strong>#{{ number }}</strong> is on its way in {{ parcels | length }} parcels.</p>
+    <ul>
+    {% for p in parcels %}<li>{{ p.courier }}{% if p.tracking_number %}: <strong>{{ p.tracking_number }}</strong>{% endif %}{% if p.tracking_url %} · <a href="{{ p.tracking_url }}">Track it</a>{% endif %}</li>
+    {% endfor %}</ul>
+    {% else %}
     <p>Your order <strong>#{{ number }}</strong> is on its way with <strong>{{ courier }}</strong>.{% if tracking_number %} Tracking number: <strong>{{ tracking_number }}</strong>.{% endif %}</p>
     {% if tracking_url %}<p><a href="{{ tracking_url }}">Track your parcel</a></p>{% endif %}
+    {% endif %}
     {% elif paid %}
     <p>We've received your payment of <strong>{{ total }}</strong> for order <strong>#{{ number }}</strong>. Thank you! {% if pickup %}We're getting it ready. Bring your order number when you come to collect it.{% else %}We're getting it ready and will let you know when it ships.{% endif %}</p>
     {% else %}

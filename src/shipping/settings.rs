@@ -1,6 +1,5 @@
 //! The shop's shipping settings: which methods checkout offers, where parcels
-//! leave from, the box baskets are quoted in, and the markup on courier
-//! prices. Admin-managed, one row.
+//! leave from, where shoppers pick up, and the markup on courier prices. Admin-managed, one row.
 
 use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
@@ -78,14 +77,6 @@ impl PickupPoint {
             postcode: self.postcode.clone(),
         }
     }
-}
-
-/// The box a basket is quoted in, in centimetres.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, utoipa::ToSchema)]
-pub struct Parcel {
-    pub length_cm: i32,
-    pub width_cm: i32,
-    pub height_cm: i32,
 }
 
 /// A way shoppers can get their order, switched on and off by admins. Each is
@@ -166,7 +157,6 @@ pub struct ShippingSettings {
     /// Where shoppers collect orders, for the `pickup` method.
     #[serde(default)]
     pub pickup: PickupPoint,
-    pub parcel: Parcel,
     pub service_method: ServiceMethod,
     /// How many courier options checkout shows, cheapest first.
     pub max_options: i32,
@@ -222,13 +212,6 @@ impl ShippingSettings {
         if !o.subdivision.is_empty() && !subdivisions::is_malaysian(&o.subdivision) {
             return bad("origin.subdivision must be a Malaysian state code, MY-01 to MY-16");
         }
-        let p = self.parcel;
-        if [p.length_cm, p.width_cm, p.height_cm]
-            .iter()
-            .any(|d| !(1..=300).contains(d))
-        {
-            return bad("parcel sizes must be between 1 and 300 cm");
-        }
         if !(1..=20).contains(&self.max_options) {
             return bad("max_options must be between 1 and 20");
         }
@@ -250,7 +233,7 @@ impl ShippingSettings {
 pub async fn load(conn: &mut PgConnection) -> Result<ShippingSettings, sqlx::Error> {
     let r = sqlx::query!(
         r#"SELECT methods, origin_name, origin_phone, origin_address_1, origin_address_2, origin_city, origin_postcode,
-                  origin_subdivision, origin_country, parcel_length_cm, parcel_width_cm, parcel_height_cm,
+                  origin_subdivision, origin_country,
                   service_method AS "service_method: ServiceMethod", max_options, couriers,
                   markup_bp, markup_fixed_amount, round_up_to_amount, markup_currency,
                   pickup_name, pickup_address_1, pickup_address_2, pickup_city, pickup_state, pickup_postcode,
@@ -283,11 +266,6 @@ pub async fn load(conn: &mut PgConnection) -> Result<ShippingSettings, sqlx::Err
             country: r.pickup_country,
             hours: r.pickup_hours,
         },
-        parcel: Parcel {
-            length_cm: r.parcel_length_cm,
-            width_cm: r.parcel_width_cm,
-            height_cm: r.parcel_height_cm,
-        },
         service_method: r.service_method,
         max_options: r.max_options,
         couriers: r.couriers,
@@ -303,7 +281,7 @@ pub async fn load(conn: &mut PgConnection) -> Result<ShippingSettings, sqlx::Err
 /// EasyParcel configured, without which it can't be switched on.
 ///
 /// # Errors
-/// `InvalidInput` for an unusable origin, box or markup, or a method this
+/// `InvalidInput` for an unusable origin or markup, or a method this
 /// server can't offer.
 pub async fn save(
     conn: &mut PgConnection,
@@ -326,11 +304,10 @@ pub async fn save(
         "UPDATE shipping_settings SET
            origin_name = $1, origin_phone = $2, origin_address_1 = $3, origin_address_2 = $4, origin_city = $5,
            origin_postcode = $6, origin_subdivision = $7, origin_country = $8,
-           parcel_length_cm = $9, parcel_width_cm = $10, parcel_height_cm = $11, service_method = $12,
-           max_options = $13, couriers = $14, markup_bp = $15, markup_fixed_amount = $16,
-           round_up_to_amount = $17, markup_currency = $18, methods = $19,
-           pickup_name = $20, pickup_address_1 = $21, pickup_address_2 = $22, pickup_city = $23,
-           pickup_state = $24, pickup_postcode = $25, pickup_country = $26, pickup_hours = $27,
+           service_method = $9, max_options = $10, couriers = $11, markup_bp = $12, markup_fixed_amount = $13,
+           round_up_to_amount = $14, markup_currency = $15, methods = $16,
+           pickup_name = $17, pickup_address_1 = $18, pickup_address_2 = $19, pickup_city = $20,
+           pickup_state = $21, pickup_postcode = $22, pickup_country = $23, pickup_hours = $24,
            updated_at = now()",
         s.origin.name.trim(),
         s.origin.phone.trim(),
@@ -340,9 +317,6 @@ pub async fn save(
         s.origin.postcode,
         s.origin.subdivision,
         s.origin.country,
-        s.parcel.length_cm,
-        s.parcel.width_cm,
-        s.parcel.height_cm,
         s.service_method as ServiceMethod,
         s.max_options,
         &s.couriers,

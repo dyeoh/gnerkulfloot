@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.adapter, s.status AS \"status: ShipmentStatus\", s.service_id, s.service_name, s.courier_name,\n                  s.failure, s.shipment_number, s.awb_number, s.awb_url, s.tracking_url, s.cost_amount, s.cost_currency,\n                  s.collection_date, s.tracking_status_code, s.tracking_status, s.delivered_at, u.email AS \"booked_by?\",\n                  s.booked_at, s.created_at\n           FROM shipments s LEFT JOIN users u ON u.id = s.booked_by\n           WHERE s.order_id = $1 ORDER BY s.created_at DESC",
+  "query": "SELECT s.id, s.parcel_id, s.adapter, s.status AS \"status: ShipmentStatus\", s.service_id, s.service_name, s.courier_name,\n                  s.failure, s.shipment_number, s.awb_number, s.awb_url, s.tracking_url, s.cost_amount, s.cost_currency,\n                  s.collection_date, s.tracking_status_code, s.tracking_status, s.delivered_at, u.email AS \"booked_by?\",\n                  s.booked_at, s.created_at\n           FROM shipments s LEFT JOIN users u ON u.id = s.booked_by\n           WHERE s.order_id = $1 ORDER BY s.created_at DESC",
   "describe": {
     "columns": [
       {
@@ -10,96 +10,101 @@
       },
       {
         "ordinal": 1,
+        "name": "parcel_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
         "name": "adapter",
         "type_info": "Text"
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "status: ShipmentStatus",
         "type_info": "Text"
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "service_id",
         "type_info": "Text"
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "service_name",
         "type_info": "Text"
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "courier_name",
         "type_info": "Text"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "failure",
         "type_info": "Text"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "shipment_number",
         "type_info": "Text"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "awb_number",
         "type_info": "Text"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "awb_url",
         "type_info": "Text"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "tracking_url",
         "type_info": "Text"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "cost_amount",
         "type_info": "Int8"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "cost_currency",
         "type_info": "Bpchar"
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "collection_date",
         "type_info": "Date"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "tracking_status_code",
         "type_info": "Int4"
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "tracking_status",
         "type_info": "Text"
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "delivered_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "booked_by?",
         "type_info": "Text"
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "booked_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -110,6 +115,7 @@
       ]
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -132,5 +138,5 @@
       false
     ]
   },
-  "hash": "296f90de31aed442bd15a02e9ea4d464ed31c17b2429d86cb4786b3e80d51f8d"
+  "hash": "c322829cb14f91d9eb56461adac1ff3fbf5a3668d695e5927766b4fb1dc28c00"
 }

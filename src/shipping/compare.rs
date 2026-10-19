@@ -1,6 +1,9 @@
 //! `gnerkulfloot shipping compare`: the shop's flat rates next to what
 //! EasyParcel's couriers charge, for a grid of destinations and weights. For
 //! choosing between flat rates, live prices or a markup on real numbers.
+//!
+//! Each weight is priced as one unmeasured item, so it goes in the smallest
+//! flyer that takes it.
 
 use std::fmt::Write;
 
@@ -10,9 +13,9 @@ use sqlx::PgPool;
 use super::{
     Destination, EasyParcel, FlatRate, ShipmentRequest, ShippingAdapter,
     easyparcel::{EasyParcelError, quote},
-    settings,
+    packagings, packing, settings,
 };
-use crate::money::Money;
+use crate::{catalog::products::Packing, money::Money};
 
 /// A destination to price, e.g. Kuala Lumpur.
 #[derive(Clone, Debug)]
@@ -69,10 +72,22 @@ pub async fn compare(
     weights_g: &[i64],
 ) -> Result<Vec<Row>, sqlx::Error> {
     let settings = settings::load(&mut *db.acquire().await?).await?;
+    let packagings = packagings::active(&mut *db.acquire().await?).await?;
     let flat_rate = FlatRate::new(db.clone());
     let mut rows = Vec::new();
     for place in places {
         for &weight_g in weights_g {
+            let item = packing::Item {
+                sku_id: uuid::Uuid::nil(),
+                name: "Parcel".into(),
+                packing: Packing::Satchel,
+                size: None,
+                weight_g: i32::try_from(weight_g).unwrap_or(i32::MAX),
+            };
+            let plans: Vec<_> = packing::best_guess(&packing::plans(&[item], &packagings))
+                .into_iter()
+                .cloned()
+                .collect();
             let req = ShipmentRequest {
                 currency: Currency::MYR,
                 destination: Destination {
@@ -83,6 +98,7 @@ pub async fn compare(
                 weight_g,
                 // No free-shipping threshold: compare the rates themselves.
                 subtotal: Money::zero(Currency::MYR),
+                plans,
             };
             let flat = flat_rate
                 .quote(&req)
@@ -108,9 +124,9 @@ pub async fn compare(
                 }
                 None => row.problem = Some("EasyParcel can't price this destination".into()),
                 Some(route) => match easyparcel
-                    .quotations(&route)
+                    .price_plans(&route, &req.plans)
                     .await
-                    .and_then(|q| quote::select(&settings, &q))
+                    .and_then(|q| quote::select(&settings, &q.into_iter().map(|(q, _)| q).collect::<Vec<_>>()))
                 {
                     Ok(picked) => match picked.into_iter().next() {
                         Some((q, checkout)) => {

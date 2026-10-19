@@ -111,6 +111,12 @@ pub fn render_order_email(
         courier => order.shipment.as_ref().map(|s| s.courier.clone()),
         tracking_number => order.shipment.as_ref().and_then(|s| s.tracking_number.clone()),
         tracking_url => order.shipment.as_ref().and_then(|s| s.tracking_url.clone()),
+        // Every booked parcel, when it's more than one.
+        parcels => order.parcels.iter().filter_map(|p| p.shipment.as_ref()).map(|s| context! {
+            courier => s.courier,
+            tracking_number => s.tracking_number,
+            tracking_url => s.tracking_url,
+        }).collect::<Vec<_>>(),
         awaiting_payment => order.status == OrderStatus::PendingPayment,
         pay_within => duration_words(payment_window_minutes),
     };
