@@ -651,6 +651,14 @@ it only happens when staff ask:
 | `GET /v1/admin/orders/{id}/shipment/quotes` | the services you could book for this order's parcels, at cost for them all, cheapest first; `chosen_at_checkout` marks the shopper's pick |
 | `POST /v1/admin/orders/{id}/shipment` | book every parcel not booked yet: `{"service_id"?, "collection_date"?}`. Defaults to the shopper's EasyParcel choice (required if they picked a flat rate) and tomorrow. Returns the order with a shipment per parcel in `shipments` (`parcel_id`, `label_url`: the PDF to print, `tracking_number`, `cost`), and marks it sent once every parcel is booked. Send an `Idempotency-Key` to retry safely. |
 | `POST /v1/admin/orders/{id}/shipment/cancel` | cancel every booked parcel: EasyParcel refunds the wallet and the order is paid again. Refused once the courier has it, or 7 days after the collection date. |
+| `POST /v1/admin/orders/{id}/parcels` | add a parcel: `{"kind"?, "packaging_id"?, "name", "size", "weight_g", "contents"?}` |
+| `PATCH` / `DELETE /v1/admin/orders/{id}/parcels/{parcel_id}` | change a parcel that isn't booked (any of those fields; `"packaging_id": null` when it's not one of yours), or remove one that's never been booked |
+
+Parcels are what checkout planned. If the order is packed differently on the
+day, change them before booking: the booking and the quotes use them as they
+are. `contents` can only name SKUs on the order. A parcel's bookings, even
+cancelled ones, are kept, so a parcel that's been booked can be changed but
+not removed.
 
 The shopper's order shows each of its `parcels` with its `shipment` (courier,
 `tracking_number`, `tracking_url`), and `shipment` for the first, and they're

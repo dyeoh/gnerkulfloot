@@ -1994,3 +1994,154 @@ async fn big_baskets_are_priced_as_one_box(db: PgPool) {
     assert_eq!(parcels[0]["name"], "Everything together");
     assert_eq!(parcels[0]["weight_g"], 4500);
 }
+
+#[sqlx::test]
+async fn staff_change_parcels_until_they_are_booked(db: PgPool) {
+    let s = shop(db, 5).await;
+    let wok = product(&s, "Wok", "pre_boxed", [400, 400, 140], 2000).await;
+    let mug = product(&s, "Enamel mug", "requires_box", [110, 80, 80], 150).await;
+    send(
+        &s.app,
+        "POST",
+        "/v1/admin/shipping/packagings",
+        Some(&s.admin),
+        Some(
+            json!({"kind": "box", "name": "Box M", "size": {"length_mm": 300, "width_mm": 250, "height_mm": 200},
+                    "max_weight_g": 10000, "weight_g": 200}),
+        ),
+    )
+    .await;
+    let placed = send(&s.app, "POST", "/v1/orders", None, Some(json!({
+        "email": "siti@example.com", "currency": "MYR",
+        "lines": [{"sku_id": wok, "quantity": 1}, {"sku_id": mug, "quantity": 2}],
+        "shipping_option_id": "easyparcel:EP-CS050",
+        "shipping_address": {"name": "Siti", "line1": "1 Jalan Ampang", "city": "Kuala Lumpur", "state": "Kuala Lumpur",
+                             "postcode": "50450", "country": "MY", "phone": "012-345 6789"},
+    }))).await;
+    let id = placed.json["order"]["id"].as_str().unwrap().to_owned();
+    send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/mark-paid"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    let box_id = placed.json["order"]["parcels"][0]["id"].as_str().unwrap().to_owned();
+    let parcel = |p: &str| format!("/v1/admin/orders/{id}/parcels/{p}");
+
+    // Packed in a smaller box on the day: sides in any order, kept longest first.
+    let res = send(
+        &s.app,
+        "PATCH",
+        &parcel(&box_id),
+        Some(&s.admin),
+        Some(
+            json!({"size": {"length_mm": 200, "width_mm": 300, "height_mm": 250}, "weight_g": 650,
+                    "packaging_id": null, "name": "Shoebox"}),
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    let changed = &res.json["parcels"][0];
+    assert_eq!(
+        changed["size"],
+        json!({"length_mm": 300, "width_mm": 250, "height_mm": 200})
+    );
+    assert_eq!(
+        (changed["name"].as_str(), changed["packaging_id"].as_str()),
+        (Some("Shoebox"), None)
+    );
+    // Staff are quoted for it as it is now: 3 kg by size, RM 4 more.
+    let quotes = send(
+        &s.app,
+        "GET",
+        &format!("/v1/admin/orders/{id}/shipment/quotes"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    let jt = quotes
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["service_id"] == "EP-CS050")
+        .unwrap();
+    assert_eq!(jt["cost"]["amount"], (1738 + 400) + (1738 + 800));
+
+    for (bad, why) in [
+        (
+            json!({"contents": [{"sku_id": s.sku, "quantity": 1}]}),
+            "not on the order",
+        ),
+        (json!({"contents": [{"sku_id": mug, "quantity": 0}]}), "no mugs"),
+        (json!({"size": {"length_mm": 0, "width_mm": 1, "height_mm": 1}}), "flat"),
+        (json!({"weight_g": -1}), "negative"),
+        (json!({"name": " "}), "no name"),
+        (json!({"packaging_id": uuid::Uuid::new_v4()}), "not the shop's"),
+    ] {
+        let res = send(&s.app, "PATCH", &parcel(&box_id), Some(&s.admin), Some(bad)).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{why}: {:?}", res.json);
+    }
+
+    // A third parcel, then not after all.
+    let res = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/parcels"),
+        Some(&s.admin),
+        Some(
+            json!({"kind": "satchel", "name": "Lid", "size": {"length_mm": 300, "width_mm": 300, "height_mm": 20},
+                    "weight_g": 100, "contents": [{"sku_id": wok, "quantity": 1}]}),
+        ),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    assert_eq!(kinds(&res.json["parcels"]), ["box", "own_box", "satchel"]);
+    let lid = res.json["parcels"][2]["id"].as_str().unwrap().to_owned();
+    let res = send(&s.app, "DELETE", &parcel(&lid), Some(&s.admin), None).await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    assert_eq!(res.json["parcels"].as_array().unwrap().len(), 2);
+
+    // Booked: no more changes.
+    assert_eq!(book(&s, &id, json!({})).await.status, StatusCode::CREATED);
+    assert_eq!(submits(&s)[0]["shipment"][0]["length"], 30, "booked as changed");
+    for (method, body) in [("PATCH", Some(json!({"weight_g": 700}))), ("DELETE", None)] {
+        let res = send(&s.app, method, &parcel(&box_id), Some(&s.admin), body).await;
+        assert_eq!(res.status, StatusCode::CONFLICT, "{method}: {:?}", res.json);
+    }
+
+    // Cancelled: it can change again, but its bookings are kept, so it stays.
+    send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/shipment/cancel"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    let res = send(
+        &s.app,
+        "PATCH",
+        &parcel(&box_id),
+        Some(&s.admin),
+        Some(json!({"weight_g": 700})),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    let res = send(&s.app, "DELETE", &parcel(&box_id), Some(&s.admin), None).await;
+    assert_eq!(res.status, StatusCode::CONFLICT, "{:?}", res.json);
+    assert_eq!(
+        send(
+            &s.app,
+            "DELETE",
+            &parcel(&uuid::Uuid::new_v4().to_string()),
+            Some(&s.admin),
+            None
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+}

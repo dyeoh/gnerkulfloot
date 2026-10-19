@@ -16,11 +16,12 @@ use crate::{
     catalog::storefront::Page,
     checkout::orders::{self, ListQuery, OrderSummary, OrderView},
     error::{AppError, Problem},
-    http::docs::{Forbidden, NotFound, Unauthorized},
+    http::docs::{BadRequest, Forbidden, NotFound, Unauthorized},
     payments::{self, PaymentView},
     shipping::{
         EasyParcel,
         easyparcel::booking::{BookRequest, ServiceQuote},
+        parcels::{self, NewParcel, ParcelPatch},
         shipments::{self, AdminShipment},
     },
     state::AppState,
@@ -39,6 +40,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(shipment_quotes))
         .routes(routes!(book_shipment))
         .routes(routes!(cancel_shipment))
+        .routes(routes!(add_parcel))
+        .routes(routes!(update_parcel, remove_parcel))
 }
 
 /// An order as staff see it: with its payments and any reason it needs attention.
@@ -350,5 +353,98 @@ async fn cancel_shipment(
 ) -> Result<Json<AdminOrder>, AppError> {
     easyparcel(&state)?.cancel(id).await?;
     tracing::info!(order_id = %id, by = %user.id, "shipment cancelled by staff");
+    Ok(Json(admin_order(&state, id).await?))
+}
+
+/// Add a parcel
+///
+/// For when an order goes in more parcels than checkout planned. Only before
+/// it's sent.
+#[utoipa::path(
+    post,
+    path = "/admin/orders/{id}/parcels",
+    tag = "admin-orders",
+    params(("id" = Uuid, Path, description = "Order id")),
+    request_body = NewParcel,
+    security(("bearer" = [])),
+    responses(
+        (status = 201, description = "The order with the parcel added", body = AdminOrder),
+        (status = 400, response = BadRequest),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+        (status = 404, response = NotFound),
+        (status = 409, description = "The order's already sent",
+            body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn add_parcel(
+    State(state): State<AppState>,
+    StaffUser(user): StaffUser,
+    Path(id): Path<Uuid>,
+    Json(body): Json<NewParcel>,
+) -> Result<(StatusCode, Json<AdminOrder>), AppError> {
+    let parcel_id = parcels::add(&state.db, id, body).await?;
+    tracing::info!(order_id = %id, parcel_id = %parcel_id, by = %user.id, "parcel added by staff");
+    Ok((StatusCode::CREATED, Json(admin_order(&state, id).await?)))
+}
+
+/// Change a parcel
+///
+/// Its size, weight, contents or what it's packed in, as it really is on the
+/// day. Only while it isn't booked.
+#[utoipa::path(
+    patch,
+    path = "/admin/orders/{id}/parcels/{parcel_id}",
+    tag = "admin-orders",
+    params(("id" = Uuid, Path, description = "Order id"), ("parcel_id" = Uuid, Path, description = "Parcel id")),
+    request_body = ParcelPatch,
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The order with the parcel changed", body = AdminOrder),
+        (status = 400, response = BadRequest),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+        (status = 404, response = NotFound),
+        (status = 409, description = "The parcel's booked, or the order's sent",
+            body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn update_parcel(
+    State(state): State<AppState>,
+    StaffUser(user): StaffUser,
+    Path((id, parcel_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<ParcelPatch>,
+) -> Result<Json<AdminOrder>, AppError> {
+    parcels::update(&state.db, id, parcel_id, body).await?;
+    tracing::info!(order_id = %id, parcel_id = %parcel_id, by = %user.id, "parcel changed by staff");
+    Ok(Json(admin_order(&state, id).await?))
+}
+
+/// Remove a parcel
+///
+/// For when an order goes in fewer parcels than checkout planned. Only for a
+/// parcel that's never been booked.
+#[utoipa::path(
+    delete,
+    path = "/admin/orders/{id}/parcels/{parcel_id}",
+    tag = "admin-orders",
+    params(("id" = Uuid, Path, description = "Order id"), ("parcel_id" = Uuid, Path, description = "Parcel id")),
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The order without the parcel", body = AdminOrder),
+        (status = 401, response = Unauthorized),
+        (status = 403, response = Forbidden),
+        (status = 404, response = NotFound),
+        (status = 409, description = "The parcel's been booked, or the order's sent",
+            body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+async fn remove_parcel(
+    State(state): State<AppState>,
+    StaffUser(user): StaffUser,
+    Path((id, parcel_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<AdminOrder>, AppError> {
+    parcels::remove(&state.db, id, parcel_id).await?;
+    tracing::info!(order_id = %id, parcel_id = %parcel_id, by = %user.id, "parcel removed by staff");
     Ok(Json(admin_order(&state, id).await?))
 }

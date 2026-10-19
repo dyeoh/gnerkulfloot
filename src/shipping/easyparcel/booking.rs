@@ -353,6 +353,10 @@ impl EasyParcel {
         // Written before EasyParcel is asked, so a second booking is refused
         // by the database even while this one is in flight.
         let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        // Staff changing a parcel lock it too, so what's booked is what's saved.
+        sqlx::query!("SELECT id FROM order_parcels WHERE order_id = $1 FOR UPDATE", order_id)
+            .fetch_all(&mut *tx)
+            .await?;
         let to_book = parcels_to_book(&mut tx, order_id).await?;
         if to_book.is_empty() {
             return Err(BookingError::AlreadyBooked);
