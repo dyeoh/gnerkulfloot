@@ -45,12 +45,14 @@ utoipa-axum = "0.2"
 utoipa-scalar = { version = "0.3", features = ["axum"] }
 jsonwebtoken = { version = "11", features = ["rust_crypto"] }
 aes-gcm = "0.10"
+binpack-3d = "0.1.0"
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 http-body-util = "0.1"
 figment = { version = "0.10", features = ["toml", "env", "test"] }
 tower = { version = "0.5", features = ["util"] }
+proptest = "1"
 
 [profile.release]
 lto = "thin"

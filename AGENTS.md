@@ -160,6 +160,27 @@ same rules as payments:
 - **Webhooks are hints.** EasyParcel doesn't sign them, so one only brings the
   shipment's next check forward; tracking is recorded from the carrier's API.
 
+### Packing orders into parcels
+Couriers charge each parcel by the greater of its weight and its volumetric
+weight (L × W × H in cm ÷ 5000), plus a fee per parcel. So the cheapest way to
+send an order isn't always one parcel, or the smallest box.
+
+- Each product says how it travels (`packing`: `satchel`, `pre_boxed`,
+  `requires_box`); each variant how big it is as sold. Staff keep a list of
+  the flyers and boxes the shop has (`packagings`).
+- `shipping::packing` is pure: items and packagings in, a few candidate
+  **plans** out (flyers and boxes kept apart, flyers taking what they can,
+  everything in boxes…). Every plan puts every item in exactly one parcel. We
+  don't guess which is cheapest: the carrier's prices decide.
+- A flyer is tried at a few thicknesses, as a box that loses that much off its
+  length and width, and it's measured by what's in it. A box is measured from
+  outside.
+- `shipping::packing::fit` is the only code that knows the `binpack-3d`
+  crate. That crate drops an item that doesn't fit the way it's handed in
+  before trying to turn it, so `fit` turns each item to match the container
+  first. Keep packing deterministic: the same basket must give the same plans
+  at quote time and when the order is placed.
+
 ### Tax
 Tax is resolved in order:
 

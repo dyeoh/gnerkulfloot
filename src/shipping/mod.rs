@@ -10,6 +10,7 @@ pub mod compare;
 pub mod easyparcel;
 mod flat_rate;
 pub mod packagings;
+pub mod packing;
 pub mod pickup;
 pub mod settings;
 pub mod shipments;
