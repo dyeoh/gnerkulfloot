@@ -533,6 +533,24 @@ curl -X POST localhost:8080/v1/admin/tax-rules -H "authorization: Bearer $TOKEN"
 The most specific tax rule for the address wins (postcode prefix, then state,
 then country). If none matches, `tax.default_rate_bp` applies.
 
+### Flyers and boxes
+
+Couriers charge each parcel by whichever is more: what it weighs, or its
+volumetric weight (length × width × height in cm ÷ 5000, in kg). So what an
+order is packed in matters as much as what's in it. Staff list the flyers
+and boxes the shop has:
+
+| Endpoint | What |
+|---|---|
+| `GET` / `POST /v1/admin/shipping/packagings` | list / add one: `{"kind": "satchel" \| "box", "name", "size": {"length_mm", "width_mm", "height_mm"}, "max_weight_g"?, "weight_g"?, "active"?, "position"?}` |
+| `PATCH` / `DELETE /v1/admin/shipping/packagings/{id}` | change (`"max_weight_g": null` removes the limit, `"active": false` stops using it) / delete |
+
+A box's `size` is its inside. A flyer (`satchel`) has its flat size, with
+`height_mm` how thick it can be filled. `weight_g` is the packaging's own
+weight, added to the parcel. A new shop starts with EasyParcel's L (A3,
+295 × 395 mm) and XL (A2, 390 × 498 mm) flyers and no boxes: measure what you
+buy and correct them.
+
 ### EasyParcel
 
 [EasyParcel](https://easyparcel.com/my/) books Malaysian couriers (J&T, Pos
