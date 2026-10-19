@@ -27,6 +27,22 @@ pub enum ProductStatus {
     Archived,
 }
 
+/// How a product travels to the shopper, which decides what the packer may put
+/// it in. Every product has one; sizes and weights are per variant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type, utoipa::ToSchema)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum Packing {
+    /// Fine in a plastic flyer: soft goods, or a small sturdy box.
+    #[default]
+    Satchel,
+    /// Comes in a box that can be labelled and sent as it is. It may still
+    /// share a flyer or a box with other items when that's cheaper.
+    PreBoxed,
+    /// Fragile or loose: always goes inside one of the shop's boxes.
+    RequiresBox,
+}
+
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Product {
     pub id: Uuid,
@@ -34,6 +50,7 @@ pub struct Product {
     pub name: String,
     pub description: String,
     pub status: ProductStatus,
+    pub packing: Packing,
     #[schema(value_type = Object)]
     pub attributes: Value,
     #[serde(with = "time::serde::rfc3339")]
@@ -61,6 +78,8 @@ pub struct NewProduct {
     pub description: String,
     /// Defaults to `draft`.
     pub status: Option<ProductStatus>,
+    /// Defaults to `satchel`.
+    pub packing: Option<Packing>,
     #[schema(value_type = Option<Object>)]
     pub attributes: Option<Value>,
     #[serde(default)]
@@ -73,6 +92,7 @@ pub struct ProductPatch {
     pub slug: Option<String>,
     pub description: Option<String>,
     pub status: Option<ProductStatus>,
+    pub packing: Option<Packing>,
     #[schema(value_type = Option<Object>)]
     pub attributes: Option<Value>,
     /// Replaces the product's categories when present.
@@ -95,13 +115,14 @@ pub async fn create(db: &PgPool, storage: &Storage, new: NewProduct) -> Result<P
     let mut tx = db.begin().await?;
     let id = Uuid::now_v7();
     sqlx::query!(
-        "INSERT INTO products (id, slug, name, description, status, attributes)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO products (id, slug, name, description, status, packing, attributes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
         id,
         slug,
         name,
         new.description,
         new.status.unwrap_or(ProductStatus::Draft) as ProductStatus,
+        new.packing.unwrap_or_default() as Packing,
         new.attributes.unwrap_or_else(|| Value::Object(Default::default())),
     )
     .execute(&mut *tx)
@@ -132,6 +153,7 @@ pub async fn update(
              description = COALESCE($4, description),
              status      = COALESCE($5, status),
              attributes  = COALESCE($6, attributes),
+             packing     = COALESCE($7, packing),
              updated_at  = now()
          WHERE id = $1",
         id,
@@ -140,6 +162,7 @@ pub async fn update(
         patch.description,
         patch.status as Option<ProductStatus>,
         patch.attributes,
+        patch.packing as Option<Packing>,
     )
     .execute(&mut *tx)
     .await
@@ -178,7 +201,8 @@ async fn set_categories(conn: &mut PgConnection, product_id: Uuid, category_ids:
 pub async fn get(db: &PgPool, storage: &Storage, id: Uuid) -> Result<ProductDetail, CatalogError> {
     let product = sqlx::query_as!(
         Product,
-        r#"SELECT id, slug, name, description, status AS "status: ProductStatus", attributes, created_at, updated_at
+        r#"SELECT id, slug, name, description, status AS "status: ProductStatus", packing AS "packing: Packing",
+                  attributes, created_at, updated_at
            FROM products WHERE id = $1"#,
         id
     )

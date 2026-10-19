@@ -55,6 +55,53 @@ impl Destination {
     }
 }
 
+/// How big something is, in millimetres: an item as sold, a box, a parcel.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord, utoipa::ToSchema)]
+pub struct Size {
+    pub length_mm: i32,
+    pub width_mm: i32,
+    pub height_mm: i32,
+}
+
+impl Size {
+    /// Nothing measures more than this; anything bigger is a typo.
+    pub const MAX_MM: i32 = 3000;
+
+    pub const fn new(length_mm: i32, width_mm: i32, height_mm: i32) -> Self {
+        Size {
+            length_mm,
+            width_mm,
+            height_mm,
+        }
+    }
+
+    /// Checks every side is between 1 mm and [`Self::MAX_MM`].
+    ///
+    /// # Errors
+    /// A sentence saying what's wrong, naming `what`.
+    pub fn validate(&self, what: &str) -> Result<(), String> {
+        if [self.length_mm, self.width_mm, self.height_mm]
+            .iter()
+            .all(|d| (1..=Self::MAX_MM).contains(d))
+        {
+            Ok(())
+        } else {
+            Err(format!("{what} sides must be between 1 and {} mm", Self::MAX_MM))
+        }
+    }
+
+    pub fn volume_mm3(&self) -> i64 {
+        i64::from(self.length_mm) * i64::from(self.width_mm) * i64::from(self.height_mm)
+    }
+
+    /// What couriers charge a parcel this size as, in grams, if it's heavier
+    /// than it actually weighs: L × W × H in cm ÷ 5000, in kg.
+    pub fn volumetric_weight_g(&self) -> i64 {
+        // cm³ / 5000 kg = mm³ / 5_000_000 kg = mm³ / 5_000 g, rounded up.
+        (self.volume_mm3() + 4_999) / 5_000
+    }
+}
+
 /// What an adapter needs to price a shipment.
 #[derive(Clone, Debug)]
 pub struct ShipmentRequest {
@@ -149,6 +196,15 @@ pub async fn quote_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volumetric_weight_is_cubic_cm_over_5000() {
+        assert_eq!(Size::new(300, 200, 150).volumetric_weight_g(), 1800);
+        assert_eq!(Size::new(1, 1, 1).volumetric_weight_g(), 1, "rounded up");
+        assert!(Size::new(1, 1, 1).validate("box").is_ok());
+        assert!(Size::new(0, 1, 1).validate("box").is_err());
+        assert!(Size::new(1, 1, Size::MAX_MM + 1).validate("box").is_err());
+    }
 
     #[test]
     fn destinations_normalize() {

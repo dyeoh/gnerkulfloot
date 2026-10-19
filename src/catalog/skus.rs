@@ -13,7 +13,8 @@ use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::{CatalogError, map_unique};
+use super::{CatalogError, double_option, map_unique};
+use crate::shipping::Size;
 
 /// A SKU's price in one currency, in minor units.
 #[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
@@ -38,6 +39,9 @@ pub struct Sku {
     pub stock_available: i32,
     /// Weight in grams.
     pub weight_g: i32,
+    /// As sold, in its own box if it has one. `null` until measured; until
+    /// then it's packed as if it took no room.
+    pub size: Option<Size>,
     pub active: bool,
     pub position: i32,
     pub prices: Vec<SkuPrice>,
@@ -57,6 +61,9 @@ pub struct NewSku {
     /// Weight in grams, for shipping rates.
     #[serde(default)]
     pub weight_g: i32,
+    /// As sold, in its own box if it has one, for working out parcels.
+    #[serde(default)]
+    pub size: Option<Size>,
     #[serde(default = "yes")]
     #[schema(default = true)]
     pub active: bool,
@@ -82,6 +89,9 @@ pub struct SkuPatch {
     #[schema(value_type = Option<Object>)]
     pub options: Option<Value>,
     pub weight_g: Option<i32>,
+    /// `null` clears it; leave it out to keep it.
+    #[serde(default, deserialize_with = "double_option")]
+    pub size: Option<Option<Size>>,
     pub active: Option<bool>,
     pub position: Option<i32>,
     /// Replaces all prices when present.
@@ -122,6 +132,10 @@ fn validate_options(options: &Value) -> Result<(), CatalogError> {
     }
 }
 
+fn validate_size(size: Option<&Size>) -> Result<(), CatalogError> {
+    size.map_or(Ok(()), |s| s.validate("size").map_err(CatalogError::InvalidInput))
+}
+
 fn validate_non_negative(field: &str, value: i32) -> Result<(), CatalogError> {
     if value < 0 {
         return Err(CatalogError::InvalidInput(format!("{field} can't be negative")));
@@ -135,6 +149,7 @@ pub async fn create(db: &PgPool, product_id: Uuid, new: NewSku) -> Result<Sku, C
     validate_prices(&new.prices)?;
     validate_non_negative("stock_available", new.stock_available)?;
     validate_non_negative("weight_g", new.weight_g)?;
+    validate_size(new.size.as_ref())?;
 
     let mut tx = db.begin().await?;
     let product_exists = sqlx::query_scalar!(
@@ -148,8 +163,9 @@ pub async fn create(db: &PgPool, product_id: Uuid, new: NewSku) -> Result<Sku, C
     }
     let id = Uuid::now_v7();
     sqlx::query!(
-        "INSERT INTO skus (id, product_id, code, name, options, stock_available, weight_g, active, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        "INSERT INTO skus (id, product_id, code, name, options, stock_available, weight_g, active, position,
+                           length_mm, width_mm, height_mm)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
         id,
         product_id,
         code,
@@ -159,6 +175,9 @@ pub async fn create(db: &PgPool, product_id: Uuid, new: NewSku) -> Result<Sku, C
         new.weight_g,
         new.active,
         new.position,
+        new.size.map(|s| s.length_mm),
+        new.size.map(|s| s.width_mm),
+        new.size.map(|s| s.height_mm),
     )
     .execute(&mut *tx)
     .await
@@ -179,6 +198,10 @@ pub async fn update(db: &PgPool, id: Uuid, patch: SkuPatch) -> Result<Sku, Catal
     if let Some(w) = patch.weight_g {
         validate_non_negative("weight_g", w)?;
     }
+    if let Some(size) = &patch.size {
+        validate_size(size.as_ref())?;
+    }
+    let size = patch.size.flatten();
 
     let mut tx = db.begin().await?;
     let updated = sqlx::query!(
@@ -189,6 +212,9 @@ pub async fn update(db: &PgPool, id: Uuid, patch: SkuPatch) -> Result<Sku, Catal
              weight_g   = COALESCE($5, weight_g),
              active     = COALESCE($6, active),
              position   = COALESCE($7, position),
+             length_mm  = CASE WHEN $8 THEN $9 ELSE length_mm END,
+             width_mm   = CASE WHEN $8 THEN $10 ELSE width_mm END,
+             height_mm  = CASE WHEN $8 THEN $11 ELSE height_mm END,
              updated_at = now()
          WHERE id = $1",
         id,
@@ -198,6 +224,10 @@ pub async fn update(db: &PgPool, id: Uuid, patch: SkuPatch) -> Result<Sku, Catal
         patch.weight_g,
         patch.active,
         patch.position,
+        patch.size.is_some(),
+        size.map(|s| s.length_mm),
+        size.map(|s| s.width_mm),
+        size.map(|s| s.height_mm),
     )
     .execute(&mut *tx)
     .await
@@ -276,7 +306,9 @@ async fn load(db: &PgPool, by: LoadBy) -> Result<Vec<Sku>, sqlx::Error> {
         LoadBy::Product(id) => (None, Some(id)),
     };
     let rows = sqlx::query!(
-        "SELECT id, product_id, code, name, options, stock_available, weight_g, active, position FROM skus
+        "SELECT id, product_id, code, name, options, stock_available, weight_g, active, position,
+                length_mm, width_mm, height_mm
+         FROM skus
          WHERE ($1::uuid IS NULL OR id = $1) AND ($2::uuid IS NULL OR product_id = $2)
          ORDER BY position, created_at",
         sku_id,
@@ -314,6 +346,10 @@ async fn load(db: &PgPool, by: LoadBy) -> Result<Vec<Sku>, sqlx::Error> {
             options: r.options,
             stock_available: r.stock_available,
             weight_g: r.weight_g,
+            size: match (r.length_mm, r.width_mm, r.height_mm) {
+                (Some(l), Some(w), Some(h)) => Some(Size::new(l, w, h)),
+                _ => None,
+            },
             active: r.active,
             position: r.position,
         })

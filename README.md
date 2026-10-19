@@ -409,9 +409,20 @@ All commands accept `--config FILE`.
 ## Catalog
 
 A **product** (e.g. "Baju Kurung Moden") has one or more **variants** (SKUs, e.g.
-"Red / M"). A SKU has its own code, stock level, weight, and a price in each
-currency you sell in. Products can be in any number of **categories**, which
-can be nested.
+"Red / M"). A SKU has its own code, stock level, weight, size, and a price in
+each currency you sell in. Products can be in any number of **categories**,
+which can be nested.
+
+For shipping, each product says how it travels (`packing`), and each variant
+how big it is as sold (`size`, in millimetres, in its own box if it has one):
+
+| `packing` | Means |
+|---|---|
+| `satchel` (default) | fine in a plastic flyer: soft goods, or a small sturdy box |
+| `pre_boxed` | comes in a box that can be labelled and sent as it is; it may still share a flyer or box when that's cheaper |
+| `requires_box` | fragile or loose: always goes inside one of the shop's boxes |
+
+A variant without a `size` is packed as if it took no room, so measure them.
 
 ### For shoppers
 
@@ -434,10 +445,10 @@ can be nested.
 | Endpoint | What |
 |---|---|
 | `GET /v1/admin/products` | all products including drafts. Query: `status`, `q` (name, slug or SKU code), `page`, `per_page` |
-| `POST /v1/admin/products` | create: `{"name", "slug"?, "description"?, "status"?, "attributes"?, "category_ids"?}` |
+| `POST /v1/admin/products` | create: `{"name", "slug"?, "description"?, "status"?, "packing"?, "attributes"?, "category_ids"?}` |
 | `GET` / `PATCH /v1/admin/products/{id}` | view everything about a product / change any of the fields above |
-| `POST /v1/admin/products/{id}/skus` | add a variant: `{"code", "name"?, "options"?, "stock_available"?, "weight_g"?, "prices": [{"currency", "amount", "compare_at_amount"?}]}` |
-| `GET` / `PATCH /v1/admin/skus/{id}` | view / change a variant. Sending `prices` replaces all its prices |
+| `POST /v1/admin/products/{id}/skus` | add a variant: `{"code", "name"?, "options"?, "stock_available"?, "weight_g"?, "size"?: {"length_mm", "width_mm", "height_mm"}, "prices": [{"currency", "amount", "compare_at_amount"?}]}` |
+| `GET` / `PATCH /v1/admin/skus/{id}` | view / change a variant. Sending `prices` replaces all its prices; `"size": null` clears the size |
 | `POST /v1/admin/skus/{id}/stock` | adjust stock: `{"delta": 5}` to add, `{"delta": -2}` to remove |
 | `POST /v1/admin/products/{id}/images` | upload an image (body = the image file). Query: `alt`, `sku_id` |
 | `PATCH` / `DELETE /v1/admin/images/{id}` | change `alt` / `position`, or remove |
