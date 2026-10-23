@@ -88,6 +88,7 @@ Every key is listed there with a comment. The ones you're most likely to change:
 | `server.migrate_on_start` | `true` | Turn off if you'd rather run `gnerkulfloot migrate` yourself during deploys. |
 | `server.trusted_proxies` | `[]` | CIDRs of your load balancer/reverse proxy. **Set this when running behind one**, or every visitor looks like the proxy and shares one rate limit. |
 | `server.public_url` | *(unset)* | Where browsers reach this API, e.g. `https://api.example.com`. Needed for [sign-in with Google/Apple/GitHub](#sign-in-with-google-apple-or-github). |
+| `server.body_limit_bytes`, `server.json_body_limit_bytes` | 10 MiB, 64 KiB | The biggest image upload, and the biggest of any other request body. Bigger requests get 413. |
 | `server.api_docs` | `true` | Serve the OpenAPI spec at `/openapi.json` and an interactive API reference at `/docs`. |
 | `rate_limit.global`, `rate_limit.auth` | 300/min, 10/min | Requests allowed per client IP. `auth` covers login, register, setup, starting a sign-in and confirming or resending an email link. |
 | `auth.max_failed_logins`, `auth.lockout_minutes` | 5, 15 | Wrong passwords in a row before an account is locked, and for how long. |

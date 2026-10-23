@@ -40,9 +40,9 @@ pub fn router(state: AppState) -> Router {
         .with_state(state.clone())
         .layer(CompressionLayer::new())
         .layer(cors(&state.config.server.cors_origins))
-        // `server.body_limit_bytes` is the one body limit; axum's own 2 MB default
-        // for extractors would otherwise reject ordinary phone photos.
-        .layer(DefaultBodyLimit::disable())
+        // Bodies are read up to `server.json_body_limit_bytes`; image uploads
+        // lift that for themselves, up to the hard cap of `server.body_limit_bytes`.
+        .layer(DefaultBodyLimit::max(server.json_body_limit_bytes))
         .layer(RequestBodyLimitLayer::new(server.body_limit_bytes))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,

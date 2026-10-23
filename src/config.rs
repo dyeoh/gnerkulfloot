@@ -53,8 +53,12 @@ pub struct ServerConfig {
     pub log_format: LogFormat,
     /// Requests running longer than this are cut off with 408.
     pub request_timeout_secs: u64,
-    /// Upper bound on any request body. Image uploads are the largest legitimate bodies.
+    /// Upper bound on any request body, and the limit for image uploads, the
+    /// largest legitimate bodies.
     pub body_limit_bytes: usize,
+    /// The limit for every other body (JSON). Much smaller, so floods of big
+    /// bodies cost little to turn away.
+    pub json_body_limit_bytes: usize,
     /// Browser origins allowed to call the API (your storefront). Empty means no CORS.
     pub cors_origins: Vec<String>,
     /// Run pending migrations on startup. Safe with many instances: sqlx takes an advisory lock.
@@ -76,6 +80,7 @@ impl Default for ServerConfig {
             log_format: LogFormat::Text,
             request_timeout_secs: 30,
             body_limit_bytes: 10 * 1024 * 1024,
+            json_body_limit_bytes: 64 * 1024,
             cors_origins: Vec::new(),
             migrate_on_start: true,
             trusted_proxies: Vec::new(),

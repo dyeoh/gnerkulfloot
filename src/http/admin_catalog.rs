@@ -3,7 +3,7 @@
 use axum::{
     Json,
     body::Bytes,
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::StatusCode,
 };
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,12 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list_products, create_product))
         .routes(routes!(get_product, update_product))
         .routes(routes!(create_sku))
-        .routes(routes!(upload_image))
+        // Photos are far bigger than JSON: only `server.body_limit_bytes` applies.
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(upload_image))
+                .layer(DefaultBodyLimit::disable()),
+        )
         .routes(routes!(get_sku, update_sku))
         .routes(routes!(adjust_stock))
         .routes(routes!(update_image, delete_image))

@@ -597,3 +597,44 @@ async fn phone_sized_photos_upload_up_to_the_configured_limit(db: PgPool) {
     let res = send_bytes(&app, &upload, &admin, "image/png", too_big).await;
     assert_eq!(res.status, StatusCode::PAYLOAD_TOO_LARGE);
 }
+
+#[sqlx::test]
+async fn only_images_may_be_big(db: PgPool) {
+    let app = common::router(db.clone(), common::config());
+    let admin = admin_token(&app, &db).await;
+    let (pid, _) = product(&app, &admin, "Tudung Bawal", 3500, 1).await;
+
+    // JSON is limited to 64 KiB…
+    let big = send(
+        &app,
+        "PATCH",
+        &format!("/v1/admin/products/{pid}"),
+        Some(&admin),
+        Some(json!({"description": "x".repeat(70 * 1024)})),
+    )
+    .await;
+    assert_eq!(big.status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    // …but a photo a few hundred KiB big still uploads.
+    let mut seed = 7u32;
+    let noisy = image::RgbImage::from_fn(600, 600, |_, _| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        let [a, b, c, _] = seed.to_le_bytes();
+        image::Rgb([a, b, c])
+    });
+    let mut photo = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(noisy)
+        .write_to(&mut photo, image::ImageFormat::Png)
+        .unwrap();
+    let photo = photo.into_inner();
+    assert!(photo.len() > 512 * 1024, "{} bytes", photo.len());
+    let res = send_bytes(
+        &app,
+        &format!("/v1/admin/products/{pid}/images"),
+        &admin,
+        "image/png",
+        photo,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+}
