@@ -64,6 +64,8 @@ fn api_routes(state: &AppState) -> OpenApiRouter<AppState> {
     let credentials = with_limit(credentials, state, "auth", rl.auth);
     // Placing an order holds stock, so it gets its own budget.
     let ordering = with_limit(checkout::order_routes(), state, "orders", rl.orders);
+    // Quoting packs the basket, which is CPU work.
+    let quoting = with_limit(checkout::quote_routes(), state, "quotes", rl.quotes);
 
     let v1 = OpenApiRouter::new()
         .merge(auth::routes())
@@ -74,6 +76,7 @@ fn api_routes(state: &AppState) -> OpenApiRouter<AppState> {
         .merge(catalog::routes())
         .merge(checkout::routes())
         .merge(ordering)
+        .merge(quoting)
         .merge(setup::routes())
         .merge(sign_in::routes())
         .merge(easyparcel::routes())

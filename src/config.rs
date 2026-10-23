@@ -246,6 +246,9 @@ pub struct RateLimitConfig {
     /// Placing orders. Each order holds stock, so this stops a script from
     /// tying up a product's whole stock with orders it never pays for.
     pub orders: Quota,
+    /// Quoting a basket. Anyone can, and packing a basket into parcels is CPU
+    /// work, so it's kept well under the global budget.
+    pub quotes: Quota,
 }
 
 impl Default for RateLimitConfig {
@@ -263,6 +266,10 @@ impl Default for RateLimitConfig {
             orders: Quota {
                 per_minute: 10,
                 burst: 5,
+            },
+            quotes: Quota {
+                per_minute: 60,
+                burst: 20,
             },
         }
     }

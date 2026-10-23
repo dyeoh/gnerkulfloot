@@ -96,6 +96,7 @@ Every key is listed there with a comment. The ones you're most likely to change:
 | `auth.verify_email_url` | *(unset)* | Your storefront's page for confirming an email, with `{token}` in it, e.g. `https://shop.example.com/account/verify/?token={token}`. See [Confirming emails](#confirming-emails). |
 | `auth.verify_email_ttl_hours` | 24 | How long a confirmation link works. |
 | `rate_limit.orders` | 10/min | Orders one IP can place. Each order holds stock, so this stops a script tying it all up. |
+| `rate_limit.quotes` | 60/min, burst 20 | Basket quotes one IP can ask for. Packing a basket into parcels takes CPU, and anyone can ask. |
 | `checkout.payment_window_minutes` | 1440 | How long an unpaid order holds its stock (24 h). With online payments confirming automatically, 30–60 is plenty; keep it long if staff confirm payments by hand. |
 | `tax.prices_include_tax` | `false` | `true` if your prices already include tax (tax is then shown as "included", not added). |
 | `tax.default_rate_bp`, `tax.default_name` | 0, `Tax` | Tax when no tax rule matches the address, in hundredths of a percent (6% = 600). |

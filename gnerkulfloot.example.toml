@@ -71,6 +71,7 @@ enabled = true
 global = { per_minute = 300, burst = 100 }   # every /v1 request
 auth = { per_minute = 10, burst = 5 }        # login, register, setup
 orders = { per_minute = 10, burst = 5 }      # placing orders
+quotes = { per_minute = 60, burst = 20 }     # quoting a basket (packing it is CPU work)
 
 [checkout]
 payment_window_minutes = 1440  # unpaid orders hold stock this long (24 h); lower once payments confirm automatically

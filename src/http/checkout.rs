@@ -29,11 +29,16 @@ const ORDER_TOKEN: HeaderName = HeaderName::from_static("x-order-token");
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(quote_basket))
         .routes(routes!(get_order))
         // Not under the "orders" limit: an order page polls it while it waits.
         .routes(routes!(check_payment))
         .routes(routes!(list_my_orders))
+}
+
+/// Quoting a basket; mounted behind the "quotes" rate limit, since packing
+/// it into parcels is CPU work anyone can ask for.
+pub fn quote_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(quote_basket))
 }
 
 /// Placing and paying for orders; mounted behind the "orders" rate limit,
@@ -61,6 +66,7 @@ pub fn order_routes() -> OpenApiRouter<AppState> {
             body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`unknown_shipping_option`: the chosen option doesn't ship there",
             body = Problem, content_type = "application/problem+json"),
+        (status = 429, response = RateLimited),
     ),
 )]
 async fn quote_basket(State(state): State<AppState>, Json(body): Json<QuoteRequest>) -> Result<Json<Quote>, AppError> {
