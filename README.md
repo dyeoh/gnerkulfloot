@@ -572,10 +572,12 @@ that weighs least as charged. The shipping option says which parcels it is
 - No flyer or box is packed heavier than `max_parcel_weight_g` (30 kg unless
   you change it), packaging included. Something heavier on its own goes as it
   is.
-- In a basket of more than 20 units, each product first fills the flyer or box
+- In a basket of more than 8 units, each product first fills the flyer or box
   that sends it cheapest per unit, stacked in rows and layers, as many times as
   it's full. The rest goes in the snuggest one that holds it, and what's still
-  left is packed as usual, 20 at a time. That keeps checkout quick.
+  left is packed a few at a time. Baskets of more than 20 units are priced two
+  ways only: as they come, and everything in boxes. That keeps every quote
+  quick, which matters because anyone can ask for one.
 - An option for a basket that big, or in more parcels than
   `check_parcels_over` (10 unless you change it), has `check_parcels: true`.
   Staff should look at its parcels before booking, and a storefront can tell

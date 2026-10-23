@@ -1,7 +1,7 @@
 //! Pricing a basket: line prices, shipping options, tax and the total.
 //! Quoting is read-only; it never holds stock.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::LazyLock};
 
 use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,14 @@ use crate::{
     },
     tax::{self, TaxRate},
 };
+
+/// One permit per core for packing. Anyone can ask for a quote, and packing
+/// shares tokio's blocking threads with password hashing and image
+/// processing: past this many at once, quotes wait their turn instead of
+/// crowding those out. The request timeout bounds the wait.
+static PACKING: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| {
+    tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get))
+});
 
 #[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LineInput {
@@ -216,6 +224,7 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     let plans = if methods.iter().any(|m| *m != ShippingMethod::Pickup) {
         let packagings = packagings::active(&mut *db.acquire().await?).await?;
         let max_parcel_g = settings.max_parcel_weight_g;
+        let _permit = PACKING.acquire().await.expect("the packing semaphore is never closed");
         // Packing is CPU work; keep it off the threads serving requests.
         tokio::task::spawn_blocking(move || packing::plans(&items, &packagings, max_parcel_g))
             .await

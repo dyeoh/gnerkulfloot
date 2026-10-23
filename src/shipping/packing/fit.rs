@@ -48,6 +48,16 @@ fn sorted_desc(s: &Size) -> [u32; 3] {
 /// Tries the items biggest first, longest first and widest first, and keeps
 /// whichever places the most volume. Same input, same answer.
 pub fn pack(items: &[Size], container: &Size) -> Fit {
+    pack_trying(items, container, 3)
+}
+
+/// [`pack`] trying biggest first only: about a third of the time when things
+/// don't all fit, for baskets too big to try harder on.
+pub fn pack_quick(items: &[Size], container: &Size) -> Fit {
+    pack_trying(items, container, 1)
+}
+
+fn pack_trying(items: &[Size], container: &Size, tries: usize) -> Fit {
     let orders: [Order; 3] = [
         |s| (s.volume_mm3().unsigned_abs(), u64::from(sorted_desc(s)[0])),
         |s| (u64::from(sorted_desc(s)[0]), s.volume_mm3().unsigned_abs()),
@@ -57,7 +67,7 @@ pub fn pack(items: &[Size], container: &Size) -> Fit {
         },
     ];
     let mut best: Option<(u64, Fit)> = None;
-    for key in orders {
+    for key in orders.into_iter().take(tries) {
         let mut order: Vec<usize> = (0..items.len()).collect();
         // Biggest first; ties keep the given order, so the answer is stable.
         order.sort_by(|&a, &b| key(&items[b]).cmp(&key(&items[a])).then(a.cmp(&b)));

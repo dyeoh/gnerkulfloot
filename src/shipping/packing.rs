@@ -28,10 +28,15 @@ const FLYER_SLACK_MM: i32 = 10;
 const FLYER_THICKNESSES_MM: [i32; 8] = [20, 40, 60, 80, 100, 120, 150, 200];
 /// Packed as if it took no room until someone measures it.
 const UNMEASURED: Size = Size::new(1, 1, 1);
-/// Packing gets slow past this many units (seconds by 40), and checkout
-/// packs on every quote. A bigger basket fills containers with one SKU at a
-/// time first, and packs what's left in batches of this many.
+/// A basket of more than this many units is a big order: staff check its
+/// parcels before booking.
 pub const MAX_PACKED_UNITS: usize = 20;
+/// The 3D packer's time grows steeply with the number of items, and anyone can
+/// ask for a quote. Past this many units, items are grouped by SKU and
+/// stacked first ([`fill_many`]).
+const GROUP_OVER: usize = 8;
+/// The most units the 3D packer is given at once.
+const PACK_BATCH: usize = 8;
 /// The heaviest parcel when the shop hasn't said: most couriers EasyParcel
 /// offers take 30 kg or more.
 pub const DEFAULT_MAX_PARCEL_G: i32 = 30_000;
@@ -111,6 +116,9 @@ impl Plan {
     }
 }
 
+/// Packs sizes into a container: [`fit::pack`], or [`fit::pack_quick`].
+type Packer = fn(&[Size], &Size) -> fit::Fit;
+
 /// Somewhere items can go: a box, or a flyer filled to one thickness.
 struct Container<'a> {
     packaging: &'a Packaging,
@@ -127,13 +135,25 @@ impl Container<'_> {
         contents_g + i64::from(self.packaging.weight_g) <= self.max_g
     }
 
-    fn takes(&self, items: &[&Item]) -> Option<fit::Fit> {
+    fn takes(&self, items: &[&Item], pack: Packer) -> Option<fit::Fit> {
         if !self.holds_weight(weight(items)) {
             return None;
         }
+        // Cheap reasons it can't, before asking the packer: too much volume,
+        // or something too big to go in however it's turned.
+        let volume: i64 = items.iter().map(|i| i.size().volume_mm3()).sum();
+        if volume > self.inside.volume_mm3() || !items.iter().all(|i| self.fits_alone(i.size())) {
+            return None;
+        }
         let sizes: Vec<Size> = items.iter().map(|i| i.size()).collect();
-        let fit = fit::pack(&sizes, &self.inside);
+        let fit = pack(&sizes, &self.inside);
         fit.all_placed(items.len()).then_some(fit)
+    }
+
+    /// Whether `size` goes in on its own, turned to suit.
+    fn fits_alone(&self, size: Size) -> bool {
+        let (a, b) = (longest_first(size), longest_first(self.inside));
+        a.length_mm <= b.length_mm && a.width_mm <= b.width_mm && a.height_mm <= b.height_mm
     }
 
     fn parcel(&self, items: &[&Item], extent: Size) -> Parcel {
@@ -237,34 +257,41 @@ fn containers(packagings: &[Packaging], kind: PackagingKind, max_parcel_g: i32) 
 
 /// Packs `items` into as few, as small, of `containers` as it can. Anything no
 /// container takes on its own is sent in its own box.
-fn fill(items: &[&Item], containers: &[Container]) -> Vec<Parcel> {
+fn fill(items: &[&Item], containers: &[Container], pack: Packer) -> Vec<Parcel> {
     let mut parcels = Vec::new();
     let mut left: Vec<&Item> = Vec::with_capacity(items.len());
     for &item in items {
-        if containers.iter().any(|c| c.takes(&[item]).is_some()) {
+        if containers
+            .iter()
+            .any(|c| c.fits_alone(item.size()) && c.holds_weight(i64::from(item.weight_g.max(0))))
+        {
             left.push(item);
         } else {
             parcels.push(own_box(item));
         }
     }
     while !left.is_empty() {
-        // The smallest container that holds everything left.
-        if let Some(p) = smallest_holding(&left, containers) {
-            parcels.push(p);
-            break;
-        }
-        // Too much for any one: fill the roomiest that takes the biggest item
-        // as full as it goes, then go again with the rest.
         let biggest = (0..left.len())
             .max_by_key(|&i| (left[i].size().volume_mm3(), std::cmp::Reverse(i)))
             .expect("left isn't empty");
         let roomiest = containers
             .iter()
             .rev()
-            .find(|c| c.takes(&[left[biggest]]).is_some())
+            .find(|c| c.takes(&[left[biggest]], pack).is_some())
             .expect("only items some container takes are left");
         let sizes: Vec<Size> = left.iter().map(|i| i.size()).collect();
-        let packed = fit::pack(&sizes, &roomiest.inside);
+        let packed = pack(&sizes, &roomiest.inside);
+        // Everything left fits the roomiest, so look for the smallest that
+        // holds it all. Each try costs a pack, so only then.
+        if packed.all_placed(left.len())
+            && roomiest.holds_weight(weight(&left))
+            && let Some(p) = smallest_holding(&left, containers, pack)
+        {
+            parcels.push(p);
+            break;
+        }
+        // Too much for any one: fill the roomiest that takes the biggest item
+        // as full as it goes, then go again with the rest.
         let mut by_volume = packed.placed.clone();
         by_volume.sort_by_key(|&i| (std::cmp::Reverse(left[i].size().volume_mm3()), i));
         let mut group: Vec<usize> = Vec::new();
@@ -281,7 +308,7 @@ fn fill(items: &[&Item], containers: &[Container]) -> Vec<Parcel> {
         }
         group.sort_unstable();
         let chosen: Vec<&Item> = group.iter().map(|&i| left[i]).collect();
-        let parcel = smallest_holding(&chosen, containers).unwrap_or_else(|| {
+        let parcel = smallest_holding(&chosen, containers, pack).unwrap_or_else(|| {
             // The packer placed these together already, so the roomiest holds them.
             let extent = packed
                 .placed
@@ -308,18 +335,18 @@ fn fill(items: &[&Item], containers: &[Container]) -> Vec<Parcel> {
     parcels
 }
 
-fn smallest_holding(items: &[&Item], containers: &[Container]) -> Option<Parcel> {
+fn smallest_holding(items: &[&Item], containers: &[Container], pack: Packer) -> Option<Parcel> {
     containers
         .iter()
-        .find_map(|c| c.takes(items).map(|fit| c.parcel(items, fit.extent)))
+        .find_map(|c| c.takes(items, pack).map(|fit| c.parcel(items, fit.extent)))
 }
 
-/// [`fill`], for baskets of any size. Past [`MAX_PACKED_UNITS`], each SKU
+/// [`fill`], for baskets of any size. Past [`GROUP_OVER`] units, each SKU
 /// first fills the container that sends it cheapest per unit, as many times
 /// as it's full; what's left is packed as usual, a batch at a time.
 fn fill_many(items: &[&Item], containers: &[Container]) -> Vec<Parcel> {
-    if items.len() <= MAX_PACKED_UNITS {
-        return fill(items, containers);
+    if items.len() <= GROUP_OVER {
+        return fill(items, containers, fit::pack);
     }
     // One group per SKU, in the order they came.
     let mut groups: Vec<Vec<&Item>> = Vec::new();
@@ -347,8 +374,8 @@ fn fill_many(items: &[&Item], containers: &[Container]) -> Vec<Parcel> {
             None => left.extend(rest),
         }
     }
-    for batch in left.chunks(MAX_PACKED_UNITS) {
-        parcels.extend(fill(batch, containers));
+    for batch in left.chunks(PACK_BATCH) {
+        parcels.extend(fill(batch, containers, fit::pack_quick));
     }
     parcels
 }
@@ -464,22 +491,32 @@ pub fn plans(items: &[Item], packagings: &[Packaging], max_parcel_g: i32) -> Vec
     let everything: Vec<&Item> = items.iter().collect();
     let own = |xs: &[&Item]| -> Vec<Parcel> { xs.iter().map(|i| own_box(i)).collect() };
 
-    let mut candidates = vec![
-        [fill_many(&soft, &flyers), own(&boxed), fill_many(&fragile, &boxes)].concat(),
-        [
-            fill_many(&only(&[Packing::Satchel, Packing::PreBoxed]), &flyers),
-            fill_many(&fragile, &boxes),
-        ]
-        .concat(),
-    ];
-    if !boxes.is_empty() {
+    // Packed once and shared: plans repeat them.
+    let soft_in_flyers = fill_many(&soft, &flyers);
+    let fragile_in_boxes = fill_many(&fragile, &boxes);
+    let mut candidates = vec![[soft_in_flyers.clone(), own(&boxed), fragile_in_boxes.clone()].concat()];
+    let big = items.len() > MAX_PACKED_UNITS;
+    // A big order is checked by staff anyway, so it gets the two plain
+    // ways only: as they come, and everything in boxes.
+    if !big {
         candidates.push(
             [
-                fill_many(&soft, &flyers),
+                fill_many(&only(&[Packing::Satchel, Packing::PreBoxed]), &flyers),
+                fragile_in_boxes,
+            ]
+            .concat(),
+        );
+    }
+    if !boxes.is_empty() && !big {
+        candidates.push(
+            [
+                soft_in_flyers,
                 fill_many(&only(&[Packing::PreBoxed, Packing::RequiresBox]), &boxes),
             ]
             .concat(),
         );
+    }
+    if !boxes.is_empty() {
         candidates.push(fill_many(&everything, &boxes));
     }
     let mut found: Vec<Plan> = Vec::new();
@@ -734,6 +771,60 @@ mod tests {
             for (name, n) in [("mug", 30), ("bottle", 25), ("knife", 3), ("wok", 1), ("canister", 7)] {
                 assert_eq!(units(plan, stock(name).sku_id), n, "{name}");
             }
+        }
+    }
+
+    /// `n` different things, one of each, of every packing and many sizes.
+    fn assorted(n: usize) -> Vec<Item> {
+        let packings = [Packing::Satchel, Packing::PreBoxed, Packing::RequiresBox];
+        (0..n)
+            .map(|i| {
+                let k = i as i32;
+                Item {
+                    sku_id: Uuid::from_u128(1000 + i as u128),
+                    name: format!("thing {i}"),
+                    packing: packings[i % 3],
+                    size: Some(Size::new(60 + k * 37 % 240, 40 + k * 53 % 160, 20 + k * 29 % 120)),
+                    weight_g: 100 + k * 71 % 900,
+                }
+            })
+            .collect()
+    }
+
+    /// Anyone can ask for a quote, so no basket checkout allows may be slow
+    /// to pack. Timed in release builds only.
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "timing needs a release build")]
+    fn no_basket_is_slow_to_pack() {
+        let shop = box_l();
+        let mut mixed = basket(&[
+            "mug",
+            "bottle",
+            "knife",
+            "canister",
+            "dining box",
+            "lunch box",
+            "milk pan",
+        ]);
+        mixed = mixed.into_iter().cycle().take(19).collect();
+        for (what, items) in [
+            ("100 different", assorted(100)),
+            ("19 mixed", mixed),
+            ("20 different", assorted(20)),
+        ] {
+            // The fastest of three, so other tests running alongside don't fail it.
+            let took = (0..3)
+                .map(|_| {
+                    let started = std::time::Instant::now();
+                    super::plans(&items, &shop, DEFAULT_MAX_PARCEL_G);
+                    started.elapsed()
+                })
+                .min()
+                .expect("three runs");
+            eprintln!("{what}: {took:?}");
+            // About 0.2 s alone, a fifth of a core at the quotes tier's 60 a
+            // minute; headroom for tests running alongside.
+            assert!(took.as_millis() < 500, "{what} took {took:?}");
         }
     }
 
