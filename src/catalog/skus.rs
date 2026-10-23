@@ -37,6 +37,8 @@ pub struct Sku {
     pub options: Value,
     /// Units for sale now, with units held by unpaid orders already taken off.
     pub stock_available: i32,
+    /// The most one order may take; `null` for no limit.
+    pub max_per_order: Option<i32>,
     /// Weight in grams.
     pub weight_g: i32,
     /// As sold, in its own box if it has one. `null` until measured; until
@@ -58,6 +60,10 @@ pub struct NewSku {
     /// Opening stock.
     #[serde(default)]
     pub stock_available: i32,
+    /// The most one order may take, so nobody can hold it all with an order
+    /// they never pay for. Leave out for no limit.
+    #[serde(default)]
+    pub max_per_order: Option<i32>,
     /// Weight in grams, for shipping rates.
     #[serde(default)]
     pub weight_g: i32,
@@ -89,6 +95,9 @@ pub struct SkuPatch {
     #[schema(value_type = Option<Object>)]
     pub options: Option<Value>,
     pub weight_g: Option<i32>,
+    /// `null` clears it; leave it out to keep it.
+    #[serde(default, deserialize_with = "double_option")]
+    pub max_per_order: Option<Option<i32>>,
     /// `null` clears it; leave it out to keep it.
     #[serde(default, deserialize_with = "double_option")]
     pub size: Option<Option<Size>>,
@@ -136,6 +145,13 @@ fn validate_size(size: Option<&Size>) -> Result<(), CatalogError> {
     size.map_or(Ok(()), |s| s.validate("size").map_err(CatalogError::InvalidInput))
 }
 
+fn validate_max_per_order(max: Option<i32>) -> Result<(), CatalogError> {
+    if max.is_some_and(|m| m < 1) {
+        return Err(CatalogError::InvalidInput("max_per_order must be at least 1".into()));
+    }
+    Ok(())
+}
+
 fn validate_non_negative(field: &str, value: i32) -> Result<(), CatalogError> {
     if value < 0 {
         return Err(CatalogError::InvalidInput(format!("{field} can't be negative")));
@@ -149,6 +165,7 @@ pub async fn create(db: &PgPool, product_id: Uuid, new: NewSku) -> Result<Sku, C
     validate_prices(&new.prices)?;
     validate_non_negative("stock_available", new.stock_available)?;
     validate_non_negative("weight_g", new.weight_g)?;
+    validate_max_per_order(new.max_per_order)?;
     validate_size(new.size.as_ref())?;
 
     let mut tx = db.begin().await?;
@@ -164,8 +181,8 @@ pub async fn create(db: &PgPool, product_id: Uuid, new: NewSku) -> Result<Sku, C
     let id = Uuid::now_v7();
     sqlx::query!(
         "INSERT INTO skus (id, product_id, code, name, options, stock_available, weight_g, active, position,
-                           length_mm, width_mm, height_mm)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+                           length_mm, width_mm, height_mm, max_per_order)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         id,
         product_id,
         code,
@@ -178,6 +195,7 @@ pub async fn create(db: &PgPool, product_id: Uuid, new: NewSku) -> Result<Sku, C
         new.size.map(|s| s.length_mm),
         new.size.map(|s| s.width_mm),
         new.size.map(|s| s.height_mm),
+        new.max_per_order,
     )
     .execute(&mut *tx)
     .await
@@ -201,6 +219,9 @@ pub async fn update(db: &PgPool, id: Uuid, patch: SkuPatch) -> Result<Sku, Catal
     if let Some(size) = &patch.size {
         validate_size(size.as_ref())?;
     }
+    if let Some(max) = patch.max_per_order {
+        validate_max_per_order(max)?;
+    }
     let size = patch.size.flatten();
 
     let mut tx = db.begin().await?;
@@ -215,6 +236,7 @@ pub async fn update(db: &PgPool, id: Uuid, patch: SkuPatch) -> Result<Sku, Catal
              length_mm  = CASE WHEN $8 THEN $9 ELSE length_mm END,
              width_mm   = CASE WHEN $8 THEN $10 ELSE width_mm END,
              height_mm  = CASE WHEN $8 THEN $11 ELSE height_mm END,
+             max_per_order = CASE WHEN $12 THEN $13 ELSE max_per_order END,
              updated_at = now()
          WHERE id = $1",
         id,
@@ -228,6 +250,8 @@ pub async fn update(db: &PgPool, id: Uuid, patch: SkuPatch) -> Result<Sku, Catal
         size.map(|s| s.length_mm),
         size.map(|s| s.width_mm),
         size.map(|s| s.height_mm),
+        patch.max_per_order.is_some(),
+        patch.max_per_order.flatten(),
     )
     .execute(&mut *tx)
     .await
@@ -307,7 +331,7 @@ async fn load(db: &PgPool, by: LoadBy) -> Result<Vec<Sku>, sqlx::Error> {
     };
     let rows = sqlx::query!(
         "SELECT id, product_id, code, name, options, stock_available, weight_g, active, position,
-                length_mm, width_mm, height_mm
+                length_mm, width_mm, height_mm, max_per_order
          FROM skus
          WHERE ($1::uuid IS NULL OR id = $1) AND ($2::uuid IS NULL OR product_id = $2)
          ORDER BY position, created_at",
@@ -345,6 +369,7 @@ async fn load(db: &PgPool, by: LoadBy) -> Result<Vec<Sku>, sqlx::Error> {
             name: r.name,
             options: r.options,
             stock_available: r.stock_available,
+            max_per_order: r.max_per_order,
             weight_g: r.weight_g,
             size: match (r.length_mm, r.width_mm, r.height_mm) {
                 (Some(l), Some(w), Some(h)) => Some(Size::new(l, w, h)),

@@ -43,6 +43,12 @@ pub enum CheckoutError {
     Unavailable { sku_id: Uuid },
     #[error("item {sku_id} is out of stock ({available} left)")]
     OutOfStock { sku_id: Uuid, available: i32 },
+    /// More of one SKU than an order may take (`skus.max_per_order`).
+    #[error("one order can have at most {max} of item {sku_id}")]
+    OverOrderLimit { sku_id: Uuid, max: i32 },
+    /// This client already has `checkout.max_unpaid_per_client` orders awaiting payment.
+    #[error("you already have {max} orders awaiting payment: pay or cancel one first")]
+    TooManyUnpaid { max: i64 },
     #[error("we don't ship to that address in this currency")]
     ShippingUnavailable,
     #[error("that shipping option isn't available for this order")]
@@ -77,6 +83,16 @@ impl From<CheckoutError> for AppError {
             CheckoutError::OutOfStock { sku_id, available } => rejected(
                 StatusCode::CONFLICT,
                 json!({"code": "out_of_stock", "sku_id": sku_id, "available": available}),
+                &err,
+            ),
+            CheckoutError::OverOrderLimit { sku_id, max } => rejected(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({"code": "over_order_limit", "sku_id": sku_id, "max": max}),
+                &err,
+            ),
+            CheckoutError::TooManyUnpaid { max } => rejected(
+                StatusCode::TOO_MANY_REQUESTS,
+                json!({"code": "too_many_unpaid", "max": max}),
                 &err,
             ),
             CheckoutError::ShippingUnavailable => rejected(

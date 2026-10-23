@@ -77,6 +77,7 @@ quotes = { per_minute = 60, burst = 20 }     # quoting a basket (packing it is C
 payment_window_minutes = 1440  # unpaid orders hold stock this long (24 h); lower once payments confirm automatically
 max_lines = 100
 max_quantity = 999
+max_unpaid_per_client = 3      # orders awaiting payment one client may hold at once
 
 [tax]
 prices_include_tax = false     # true if shelf prices already include tax

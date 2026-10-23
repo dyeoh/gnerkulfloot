@@ -168,6 +168,7 @@ pub async fn place(
     req: NewOrder,
     customer_id: Option<Uuid>,
     idempotency_key: Option<&str>,
+    client: Option<&[u8]>,
 ) -> Result<Placement, CheckoutError> {
     if let Some(key) = idempotency_key {
         validate_idempotency_key(key)?;
@@ -232,6 +233,28 @@ pub async fn place(
         }
     }
 
+    if let Some(client) = client {
+        // One order per client at a time, so two placed at once can't both
+        // slip in under the limit.
+        let key = client
+            .get(..8)
+            .and_then(|b| b.try_into().ok())
+            .map_or(0, i64::from_be_bytes);
+        sqlx::query!("SELECT pg_advisory_xact_lock($1)", key)
+            .execute(&mut *tx)
+            .await?;
+        let unpaid = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM orders WHERE client_hash = $1 AND status = 'pending_payment'"#,
+            client
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let max = pricing.checkout.max_unpaid_per_client;
+        if unpaid >= max {
+            return Err(CheckoutError::TooManyUnpaid { max });
+        }
+    }
+
     let lines: Vec<LineInput> = quote
         .lines
         .iter()
@@ -252,8 +275,8 @@ pub async fn place(
     sqlx::query!(
         "INSERT INTO orders (id, status, email, customer_id, currency, subtotal_amount, shipping_amount,
                              tax_amount, total_amount, prices_include_tax, tax_name, tax_rate_bp,
-                             shipping_option, shipping_address, notes, access_token_hash, expires_at)
-         VALUES ($1, 'pending_payment', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                             shipping_option, shipping_address, notes, access_token_hash, expires_at, client_hash)
+         VALUES ($1, 'pending_payment', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
         id,
         email,
         customer_id,
@@ -270,6 +293,7 @@ pub async fn place(
         notes,
         hash_token(&access_token),
         expires_at,
+        client,
     )
     .execute(&mut *tx)
     .await?;

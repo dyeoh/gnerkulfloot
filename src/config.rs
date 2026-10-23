@@ -340,6 +340,10 @@ pub struct CheckoutConfig {
     pub payment_window_minutes: i64,
     pub max_lines: usize,
     pub max_quantity: i32,
+    /// How many orders awaiting payment one client (an IP address, or an IPv6
+    /// /64) may hold at once, so nobody can tie up stock with orders they never
+    /// pay for. Staff placing orders aren't counted.
+    pub max_unpaid_per_client: i64,
 }
 
 impl Default for CheckoutConfig {
@@ -348,6 +352,7 @@ impl Default for CheckoutConfig {
             payment_window_minutes: 24 * 60,
             max_lines: 100,
             max_quantity: 999,
+            max_unpaid_per_client: 3,
         }
     }
 }

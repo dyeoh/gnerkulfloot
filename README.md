@@ -97,7 +97,8 @@ Every key is listed there with a comment. The ones you're most likely to change:
 | `auth.verify_email_ttl_hours` | 24 | How long a confirmation link works. |
 | `rate_limit.orders` | 10/min | Orders one IP can place. Each order holds stock, so this stops a script tying it all up. |
 | `rate_limit.quotes` | 60/min, burst 20 | Basket quotes one IP can ask for. Packing a basket into parcels takes CPU, and anyone can ask. |
-| `checkout.payment_window_minutes` | 1440 | How long an unpaid order holds its stock (24 h). With online payments confirming automatically, 30–60 is plenty; keep it long if staff confirm payments by hand. |
+| `checkout.payment_window_minutes` | 1440 | How long an unpaid order holds its stock (24 h). With online payments confirming automatically, 30–60 is plenty; keep it long if staff confirm payments by hand. Shorter is also harder to abuse: an order nobody pays for holds stock this long. |
+| `checkout.max_unpaid_per_client` | 3 | Orders awaiting payment one client (an IP address, or an IPv6 /64) may hold at once, so nobody can tie up stock with orders they never pay for. Only a hash of the address is kept. Staff placing orders aren't counted. |
 | `tax.prices_include_tax` | `false` | `true` if your prices already include tax (tax is then shown as "included", not added). |
 | `tax.default_rate_bp`, `tax.default_name` | 0, `Tax` | Tax when no tax rule matches the address, in hundredths of a percent (6% = 600). |
 
@@ -448,8 +449,8 @@ A variant without a `size` is packed as if it took no room, so measure them.
 | `GET /v1/admin/products` | all products including drafts. Query: `status`, `q` (name, slug or SKU code), `page`, `per_page` |
 | `POST /v1/admin/products` | create: `{"name", "slug"?, "description"?, "status"?, "packing"?, "attributes"?, "category_ids"?}` |
 | `GET` / `PATCH /v1/admin/products/{id}` | view everything about a product / change any of the fields above |
-| `POST /v1/admin/products/{id}/skus` | add a variant: `{"code", "name"?, "options"?, "stock_available"?, "weight_g"?, "size"?: {"length_mm", "width_mm", "height_mm"}, "prices": [{"currency", "amount", "compare_at_amount"?}]}` |
-| `GET` / `PATCH /v1/admin/skus/{id}` | view / change a variant. Sending `prices` replaces all its prices; `"size": null` clears the size |
+| `POST /v1/admin/products/{id}/skus` | add a variant: `{"code", "name"?, "options"?, "stock_available"?, "max_per_order"?, "weight_g"?, "size"?: {"length_mm", "width_mm", "height_mm"}, "prices": [{"currency", "amount", "compare_at_amount"?}]}` |
+| `GET` / `PATCH /v1/admin/skus/{id}` | view / change a variant. Sending `prices` replaces all its prices; `"size": null` clears the size, `"max_per_order": null` the limit per order |
 | `POST /v1/admin/skus/{id}/stock` | adjust stock: `{"delta": 5}` to add, `{"delta": -2}` to remove |
 | `POST /v1/admin/products/{id}/images` | upload an image (body = the image file). Query: `alt`, `sku_id` |
 | `PATCH` / `DELETE /v1/admin/images/{id}` | change `alt` / `position`, or remove |
@@ -767,6 +768,8 @@ address and the chosen option; anything price-like in the request is ignored.
 |---|---|---|---|
 | 409 | `out_of_stock` | not enough stock for a line | `sku_id`, `available` |
 | 409 | `unavailable` | item not for sale, or no price in this currency | `sku_id` |
+| 422 | `over_order_limit` | more of a variant than one order may take (`max_per_order` on the variant) | `sku_id`, `max` |
+| 429 | `too_many_unpaid` | this shopper already has `max` orders awaiting payment; pay or cancel one | `max` |
 | 422 | `shipping_unavailable` | no shipping option for this address and currency | |
 | 422 | `unknown_shipping_option` | the chosen option doesn't apply any more; re-quote | |
 | 422 | `idempotency_key_reused` | the same key was sent with a different order | |

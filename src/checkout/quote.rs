@@ -126,6 +126,7 @@ pub(crate) fn merge_lines(
 ///
 /// # Errors
 /// `Unavailable` for a SKU that isn't for sale in this currency,
+/// `OverOrderLimit` for more of one than an order may take,
 /// `UnknownShippingOption` if the chosen option doesn't apply.
 pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Result<Quote, CheckoutError> {
     let currency = req.currency.unwrap_or(pricing.shop.default_currency);
@@ -157,6 +158,7 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     let ids: Vec<Uuid> = lines.iter().map(|l| l.sku_id).collect();
     let rows = sqlx::query!(
         r#"SELECT s.id, s.code, s.name, s.stock_available, s.weight_g, s.length_mm, s.width_mm, s.height_mm,
+                  s.max_per_order,
                   p.id AS product_id, p.name AS product_name, p.packing AS "packing: Packing",
                   sp.price_amount AS "price_amount?"
            FROM skus s
@@ -180,6 +182,14 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
         let row = by_id
             .get(&line.sku_id)
             .ok_or(CheckoutError::Unavailable { sku_id: line.sku_id })?;
+        if let Some(max) = row.max_per_order
+            && line.quantity > max
+        {
+            return Err(CheckoutError::OverOrderLimit {
+                sku_id: line.sku_id,
+                max,
+            });
+        }
         let price = row
             .price_amount
             .ok_or(CheckoutError::Unavailable { sku_id: line.sku_id })?;

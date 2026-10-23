@@ -51,7 +51,12 @@ holds no matter how many app instances are running. With multiple lines in an
 order, we update SKUs in ascending id order so two orders can't deadlock each
 other.
 
-An order waiting for payment holds its stock until `expires_at`. A background job
+An order waiting for payment holds its stock until `expires_at`. So that
+nobody can hold a product's stock with orders they never pay for, a variant
+can cap how many one order takes (`max_per_order`), and one client may only
+have `checkout.max_unpaid_per_client` unpaid orders at once. Clients are told
+apart by `orders.client_hash`, a SHA-256 of their rate-limit bucket: never
+store the address itself. A background job
 releases expired reservations. A payment that confirms *after* expiry is flagged
 for an admin to review, never silently accepted.
 

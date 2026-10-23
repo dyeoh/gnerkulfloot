@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.code, s.name, s.stock_available, s.weight_g, s.length_mm, s.width_mm, s.height_mm,\n                  p.id AS product_id, p.name AS product_name, p.packing AS \"packing: Packing\",\n                  sp.price_amount AS \"price_amount?\"\n           FROM skus s\n           JOIN products p ON p.id = s.product_id\n           LEFT JOIN sku_prices sp ON sp.sku_id = s.id AND sp.price_currency = $2\n           WHERE s.id = ANY($1) AND s.active AND p.status = 'active'",
+  "query": "SELECT s.id, s.code, s.name, s.stock_available, s.weight_g, s.length_mm, s.width_mm, s.height_mm,\n                  s.max_per_order,\n                  p.id AS product_id, p.name AS product_name, p.packing AS \"packing: Packing\",\n                  sp.price_amount AS \"price_amount?\"\n           FROM skus s\n           JOIN products p ON p.id = s.product_id\n           LEFT JOIN sku_prices sp ON sp.sku_id = s.id AND sp.price_currency = $2\n           WHERE s.id = ANY($1) AND s.active AND p.status = 'active'",
   "describe": {
     "columns": [
       {
@@ -45,21 +45,26 @@
       },
       {
         "ordinal": 8,
+        "name": "max_per_order",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
         "name": "product_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "product_name",
         "type_info": "Text"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "packing: Packing",
         "type_info": "Text"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "price_amount?",
         "type_info": "Int8"
       }
@@ -79,11 +84,12 @@
       true,
       true,
       true,
+      true,
       false,
       false,
       false,
       true
     ]
   },
-  "hash": "4b50b7ddd14598ed8279fdb4362e6ad5689adcfbfcc0d998f43a32d2c20cd2d0"
+  "hash": "0fc2dd9eff41294bf1deb2fd44a66939f5d06608be52a7b76d1a0f23a7f274bc"
 }

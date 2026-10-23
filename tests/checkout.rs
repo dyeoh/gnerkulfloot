@@ -487,3 +487,106 @@ async fn orders_are_priced_by_the_server_and_validated(db: PgPool) {
     assert_eq!(place(&s, order(&s.sku, 1), None).await.json["code"], "unavailable");
     assert_eq!(stock(&s.db).await, 4, "only the first order held stock");
 }
+
+#[sqlx::test]
+async fn one_order_takes_no_more_than_the_limit(db: PgPool) {
+    let s = shop(db, common::config(), 50).await;
+    let path = format!("/v1/admin/skus/{}", s.sku);
+    let res = send(
+        &s.app,
+        "PATCH",
+        &path,
+        Some(&s.admin),
+        Some(json!({"max_per_order": 3})),
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    assert_eq!(res.json["max_per_order"], 3);
+    assert_eq!(
+        send(
+            &s.app,
+            "PATCH",
+            &path,
+            Some(&s.admin),
+            Some(json!({"max_per_order": 0}))
+        )
+        .await
+        .status,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Shoppers can see the limit, and both quoting and ordering keep to it.
+    let list = send(&s.app, "GET", "/v1/products?currency=MYR", None, None).await;
+    let slug = list.json["items"][0]["slug"].as_str().unwrap().to_owned();
+    let page = send(&s.app, "GET", &format!("/v1/products/{slug}?currency=MYR"), None, None).await;
+    assert_eq!(page.json["variants"][0]["max_per_order"], 3, "{:?}", page.json);
+    let quote = send(
+        &s.app,
+        "POST",
+        "/v1/checkout/quote",
+        None,
+        Some(json!({"currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 4}]})),
+    )
+    .await;
+    assert_eq!(quote.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", quote.json);
+    assert_eq!(quote.json["code"], "over_order_limit");
+    assert_eq!(quote.json["max"], 3);
+    let res = place(&s, order(&s.sku, 4), None).await;
+    assert_eq!(res.json["code"], "over_order_limit");
+    assert_eq!(stock(&s.db).await, 50, "nothing held");
+    assert_eq!(place(&s, order(&s.sku, 3), None).await.status, StatusCode::CREATED);
+
+    // Cleared, it's back to no limit.
+    let res = send(
+        &s.app,
+        "PATCH",
+        &path,
+        Some(&s.admin),
+        Some(json!({"max_per_order": null})),
+    )
+    .await;
+    assert_eq!(res.json["max_per_order"], Value::Null);
+    assert_eq!(place(&s, order(&s.sku, 10), None).await.status, StatusCode::CREATED);
+}
+
+#[sqlx::test]
+async fn one_client_holds_only_a_few_unpaid_orders(db: PgPool) {
+    let mut config = common::config();
+    config.checkout.max_unpaid_per_client = 2;
+    let s = shop(db, config, 50).await;
+    let first = place(&s, order(&s.sku, 1), None).await;
+    assert_eq!(place(&s, order(&s.sku, 1), None).await.status, StatusCode::CREATED);
+    let third = place(&s, order(&s.sku, 1), None).await;
+    assert_eq!(third.status, StatusCode::TOO_MANY_REQUESTS, "{:?}", third.json);
+    assert_eq!(third.json["code"], "too_many_unpaid");
+    assert_eq!(stock(&s.db).await, 48, "the refused order holds nothing");
+
+    // Cancelling one frees a place.
+    let id = first.json["order"]["id"].as_str().unwrap();
+    send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/cancel"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(place(&s, order(&s.sku, 1), None).await.status, StatusCode::CREATED);
+
+    // Staff taking orders aren't counted.
+    for _ in 0..3 {
+        let res = send(&s.app, "POST", "/v1/orders", Some(&s.admin), Some(order(&s.sku, 1))).await;
+        assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    }
+    // The address itself is never stored, only a hash of it.
+    let stored: Vec<Option<Vec<u8>>> = sqlx::query_scalar("SELECT client_hash FROM orders")
+        .fetch_all(&s.db)
+        .await
+        .unwrap();
+    assert!(
+        stored
+            .iter()
+            .flatten()
+            .all(|h| h.len() == 32 && !h.windows(4).any(|w| w == [203, 0, 113, 7]))
+    );
+}

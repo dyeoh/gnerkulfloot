@@ -97,6 +97,12 @@ pub fn client_ip(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &[IpNet]) -
         .or(Some(peer))
 }
 
+/// The client as one key, the same one rate limits count by: its IP address,
+/// or its IPv6 /64.
+pub fn client_bucket(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &[IpNet]) -> Option<String> {
+    client_ip(peer, headers, trusted).map(bucket)
+}
+
 /// Rate-limit bucket for an address. IPv6 users typically control a whole /64,
 /// so limiting single addresses would let them rotate freely.
 fn bucket(ip: IpAddr) -> String {
