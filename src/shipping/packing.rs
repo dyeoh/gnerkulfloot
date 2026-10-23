@@ -58,6 +58,21 @@ impl Item {
     }
 }
 
+/// Grows things that need a box by `wrap_mm` on every side, for the bubble
+/// wrap or paper around them, so they're packed at the room they really
+/// take. Others go as they're measured: in their own box, or soft.
+pub fn wrap(items: &mut [Item], wrap_mm: i32) {
+    for item in items.iter_mut().filter(|i| i.packing == Packing::RequiresBox) {
+        if let Some(s) = &mut item.size {
+            *s = Size::new(
+                s.length_mm + 2 * wrap_mm,
+                s.width_mm + 2 * wrap_mm,
+                s.height_mm + 2 * wrap_mm,
+            );
+        }
+    }
+}
+
 /// What a parcel is.
 #[derive(
     Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type, utoipa::ToSchema,
@@ -734,6 +749,22 @@ mod tests {
             .filter(|l| l.sku_id == sku)
             .map(|l| l.quantity)
             .sum()
+    }
+
+    #[test]
+    fn only_fragile_things_get_room_for_wrapping() {
+        let mut items = basket(&["mug", "bottle", "wok"]);
+        items[0].size = Some(Size::new(110, 80, 80));
+        wrap(&mut items, 10);
+        assert_eq!(items[0].size, Some(Size::new(130, 100, 100)), "the mug, all round");
+        assert_eq!(items[1].size, stock("bottle").size, "soft things go as measured");
+        assert_eq!(items[2].size, stock("wok").size, "so do things in their own box");
+        // Wrapped mugs take more room, so fewer fit a box.
+        let snug = plans(&vec![stock("mug"); 12], &with_box());
+        let mut mugs = vec![stock("mug"); 12];
+        wrap(&mut mugs, 10);
+        let wrapped = plans(&mugs, &with_box());
+        assert!(best_guess(&wrapped).unwrap().parcels.len() > best_guess(&snug).unwrap().parcels.len());
     }
 
     #[test]

@@ -570,6 +570,9 @@ that weighs least as charged. The shipping option says which parcels it is
 (`parcels`: `kind` `satchel` | `box` | `own_box`, `name`, `size`, `weight_g`,
 `contents`), and the order keeps them as its `parcels`.
 
+- Fragile items (`requires_box`) are packed with `wrap_allowance_mm` added to
+  every side, for bubble wrap or paper: 10 mm (the default) packs a 10 cm mug
+  as 12 cm. Measure them bare. Other items are packed as measured.
 - Fragile items with no boxes on the list go at their own size: wrap them well.
 - An item with no `size` is packed as if it took no room.
 - No flyer or box is packed heavier than `max_parcel_weight_g` (30 kg unless
@@ -593,7 +596,9 @@ each of those baskets that needs a box (something fragile, or several boxed
 things), it finds the snuggest box. Then it picks the sizes that make
 sending them all cheapest: what couriers charge by weight or size, plus a
 fee per parcel. `--count 3` (the default) is how many sizes, and
-`--padding-cm 2` the room added to each measurement for wrapping. Sizes are
+`--padding-cm 1` (the default) extra room on each measurement of the box,
+so it isn't a squeeze. Fragile things already get the wrapping allowance, as
+at checkout. Sizes are
 inside measurements, in whole centimetres. Add the boxes you get under the
 flyers and boxes list. With Docker: `docker compose exec app gnerkulfloot
 shipping suggest-boxes`. Variants without a `size` are left out.
@@ -642,7 +647,7 @@ or unused for too long), the status says so and an admin connects again.
 
 | Endpoint | What |
 |---|---|
-| `GET` / `PUT /v1/admin/shipping/settings` | `origin` (name, phone, address, `postcode`, `subdivision` such as `MY-13`, `country`), `service_method` (`dropoff` or `pickup`), `max_options` (how many couriers checkout shows), `couriers` (EasyParcel courier ids to offer; empty = all), `markup` (`percent_bp`, `fixed`, `round_up_to`), `max_parcel_weight_g` (1000–70000), `check_parcels_over` (1–100) |
+| `GET` / `PUT /v1/admin/shipping/settings` | `origin` (name, phone, address, `postcode`, `subdivision` such as `MY-13`, `country`), `service_method` (`dropoff` or `pickup`), `max_options` (how many couriers checkout shows), `couriers` (EasyParcel courier ids to offer; empty = all), `markup` (`percent_bp`, `fixed`, `round_up_to`), `max_parcel_weight_g` (1000–70000), `check_parcels_over` (1–100), `wrap_allowance_mm` (0–100, added to every side of fragile items) |
 | `GET /v1/admin/shipping/easyparcel/couriers` | the couriers EasyParcel offers from your ship-from address, `[{courier_id, name}]`: put the ones to offer in `couriers` |
 
 Nothing is offered at checkout until the origin postcode and state are set.

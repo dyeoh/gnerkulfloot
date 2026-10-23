@@ -65,8 +65,10 @@ enum ShippingCommand {
         /// How many sizes.
         #[arg(long, default_value_t = 3)]
         count: usize,
-        /// Room added to each measurement, in cm, for wrapping.
-        #[arg(long, default_value_t = 2)]
+        /// Room added to each measurement of the box, in cm, so it isn't a
+        /// squeeze. Wrapping around fragile things is already allowed for
+        /// (`wrap_allowance_mm` in the shipping settings).
+        #[arg(long, default_value_t = 1)]
         padding_cm: i32,
     },
 }

@@ -318,8 +318,10 @@ fn each_combination(n: usize, k: usize, f: &mut impl FnMut(&[usize])) {
 }
 
 /// Sample baskets: every active variant alone and every pair of them (the
-/// first [`MAX_PAIRED`]), and the shop's recent paid orders.
+/// first [`MAX_PAIRED`]), and the shop's recent paid orders. Things that need
+/// a box get the shop's wrapping allowance, as at checkout.
 pub async fn samples(conn: &mut PgConnection) -> Result<Vec<Basket>, sqlx::Error> {
+    let wrap_mm = super::settings::load(&mut *conn).await?.wrap_allowance_mm;
     let rows = sqlx::query!(
         r#"SELECT s.id, s.name, s.weight_g, s.length_mm, s.width_mm, s.height_mm, p.name AS product_name,
                   p.packing AS "packing: Packing"
@@ -328,7 +330,7 @@ pub async fn samples(conn: &mut PgConnection) -> Result<Vec<Basket>, sqlx::Error
     )
     .fetch_all(&mut *conn)
     .await?;
-    let items: Vec<Item> = rows
+    let mut items: Vec<Item> = rows
         .into_iter()
         .map(|r| Item {
             sku_id: r.id,
@@ -345,6 +347,7 @@ pub async fn samples(conn: &mut PgConnection) -> Result<Vec<Basket>, sqlx::Error
             weight_g: r.weight_g,
         })
         .collect();
+    packing::wrap(&mut items, wrap_mm);
     let mut baskets: Vec<Basket> = items
         .iter()
         .map(|i| Basket {

@@ -191,6 +191,9 @@ send an order isn't always one parcel, or the smallest box.
   doesn't have: every parcel is a real flyer or box, or an item in its own.
 - Containers never exceed the shop's `max_parcel_weight_g`: couriers refuse
   heavier parcels.
+- Fragile items are measured bare and packed with `wrap_allowance_mm` on every
+  side (`packing::wrap`). Anything that builds items to pack (checkout,
+  `suggest-boxes`) wraps them first, so they agree on what fits.
 - A flyer is tried at a few thicknesses, as a box that loses that much off its
   length and width, and it's measured by what's in it. A box is measured from
   outside.

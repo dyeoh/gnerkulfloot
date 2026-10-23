@@ -1811,7 +1811,8 @@ async fn baskets_are_priced_booked_and_cancelled_as_the_parcels_they_go_in(db: P
         .map(|p| (p["length"].as_i64().unwrap(), p["weight"].as_f64().unwrap()))
         .collect();
     sizes.sort_by_key(|(l, _)| *l);
-    assert_eq!(sizes, [(11, 0.15), (40, 2.0)], "a mug, and the wok");
+    // The mug with 1 cm of wrapping all round: 11 cm becomes 13.
+    assert_eq!(sizes, [(13, 0.15), (40, 2.0)], "a mug, and the wok");
 
     // With a box, the mugs share it: charged as 4 kg (31 × 26 × 21 cm), RM 6 more.
     let made = send(
@@ -2008,7 +2009,8 @@ async fn big_baskets_are_priced_as_full_boxes(db: PgPool) {
         }
     };
 
-    // 30 mugs: two full boxes of 12 stacked mugs, and the last 6 in a third.
+    // 30 mugs, wrapped (13 × 10 × 10 cm): three full boxes of 8 stacked mugs,
+    // and the last 6 in a fourth.
     let o = quote(30).await;
     let parcels = o["parcels"].as_array().unwrap();
     let mut counts: Vec<i64> = parcels
@@ -2019,8 +2021,25 @@ async fn big_baskets_are_priced_as_full_boxes(db: PgPool) {
         })
         .collect();
     counts.sort_unstable();
-    assert_eq!(counts, [6, 12, 12]);
+    assert_eq!(counts, [6, 8, 8, 8]);
     assert_eq!(o["check_parcels"], true, "a big order is checked before booking");
+
+    // Without wrapping, 12 bare mugs fit a box.
+    let res = set(&s, json!({"wrap_allowance_mm": 0})).await;
+    assert_eq!(res.json["wrap_allowance_mm"], 0, "{:?}", res.json);
+    let o = quote(30).await;
+    let mut counts: Vec<i64> = o["parcels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["contents"][0]["quantity"].as_i64().unwrap())
+        .collect();
+    counts.sort_unstable();
+    assert_eq!(counts, [6, 12, 12]);
+    assert_eq!(
+        set(&s, json!({"wrap_allowance_mm": 101})).await.status,
+        StatusCode::BAD_REQUEST
+    );
 
     // A few mugs aren't flagged.
     assert_eq!(quote(3).await["check_parcels"], false);

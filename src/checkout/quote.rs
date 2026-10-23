@@ -234,6 +234,7 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     let plans = if methods.iter().any(|m| *m != ShippingMethod::Pickup) {
         let packagings = packagings::active(&mut *db.acquire().await?).await?;
         let max_parcel_g = settings.max_parcel_weight_g;
+        packing::wrap(&mut items, settings.wrap_allowance_mm);
         let _permit = PACKING.acquire().await.expect("the packing semaphore is never closed");
         // Packing is CPU work; keep it off the threads serving requests.
         tokio::task::spawn_blocking(move || packing::plans(&items, &packagings, max_parcel_g))
