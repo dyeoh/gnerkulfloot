@@ -29,9 +29,12 @@ const FLYER_THICKNESSES_MM: [i32; 8] = [20, 40, 60, 80, 100, 120, 150, 200];
 /// Packed as if it took no room until someone measures it.
 const UNMEASURED: Size = Size::new(1, 1, 1);
 /// Packing gets slow past this many units (seconds by 40), and checkout
-/// packs on every quote. A bigger basket is priced as one box of its combined
-/// size, for staff to split before booking.
+/// packs on every quote. A bigger basket fills containers with one SKU at a
+/// time first, and packs what's left in batches of this many.
 pub const MAX_PACKED_UNITS: usize = 20;
+/// The heaviest parcel when the shop hasn't said: most couriers EasyParcel
+/// offers take 30 kg or more.
+pub const DEFAULT_MAX_PARCEL_G: i32 = 30_000;
 
 /// One unit of something to pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,13 +117,14 @@ struct Container<'a> {
     inside: Size,
     /// A flyer is as big as what's in it; a box is as big as the box.
     hugs: bool,
+    /// The most it may weigh, packaging included: its own limit or the
+    /// shop's heaviest parcel, whichever is less.
+    max_g: i64,
 }
 
 impl Container<'_> {
     fn holds_weight(&self, contents_g: i64) -> bool {
-        self.packaging
-            .max_weight_g
-            .is_none_or(|max| contents_g + i64::from(self.packaging.weight_g) <= i64::from(max))
+        contents_g + i64::from(self.packaging.weight_g) <= self.max_g
     }
 
     fn takes(&self, items: &[&Item]) -> Option<fit::Fit> {
@@ -196,15 +200,18 @@ fn own_box(item: &Item) -> Parcel {
     }
 }
 
-/// Every way the active `packagings` of `kind` can be filled, smallest first.
-fn containers(packagings: &[Packaging], kind: PackagingKind) -> Vec<Container<'_>> {
+/// Every way the active `packagings` of `kind` can be filled, smallest first,
+/// none heavier than `max_parcel_g`.
+fn containers(packagings: &[Packaging], kind: PackagingKind, max_parcel_g: i32) -> Vec<Container<'_>> {
     let mut found = Vec::new();
     for p in packagings.iter().filter(|p| p.kind == kind && p.active) {
+        let max_g = i64::from(p.max_weight_g.map_or(max_parcel_g, |m| m.min(max_parcel_g)));
         match kind {
             PackagingKind::Box => found.push(Container {
                 packaging: p,
                 inside: p.size,
                 hugs: false,
+                max_g,
             }),
             PackagingKind::Satchel => {
                 let long = p.size.length_mm.max(p.size.width_mm);
@@ -218,6 +225,7 @@ fn containers(packagings: &[Packaging], kind: PackagingKind) -> Vec<Container<'_
                         packaging: p,
                         inside: Size::new(long - t, short - t, t),
                         hugs: true,
+                        max_g,
                     });
                 }
             }
@@ -306,6 +314,130 @@ fn smallest_holding(items: &[&Item], containers: &[Container]) -> Option<Parcel>
         .find_map(|c| c.takes(items).map(|fit| c.parcel(items, fit.extent)))
 }
 
+/// [`fill`], for baskets of any size. Past [`MAX_PACKED_UNITS`], each SKU
+/// first fills the container that sends it cheapest per unit, as many times
+/// as it's full; what's left is packed as usual, a batch at a time.
+fn fill_many(items: &[&Item], containers: &[Container]) -> Vec<Parcel> {
+    if items.len() <= MAX_PACKED_UNITS {
+        return fill(items, containers);
+    }
+    // One group per SKU, in the order they came.
+    let mut groups: Vec<Vec<&Item>> = Vec::new();
+    for &item in items {
+        match groups.iter_mut().find(|g| g[0].sku_id == item.sku_id) {
+            Some(g) => g.push(item),
+            None => groups.push(vec![item]),
+        }
+    }
+    let mut parcels = Vec::new();
+    let mut left: Vec<&Item> = Vec::new();
+    for group in groups {
+        let Some((container, per, extent)) = fullest(group[0], group.len(), containers) else {
+            left.extend(group);
+            continue;
+        };
+        let mut chunks = group.chunks_exact(per);
+        for chunk in chunks.by_ref() {
+            parcels.push(container.parcel(chunk, extent));
+        }
+        let rest = chunks.remainder();
+        // The rest stacked in the snuggest container that holds them all.
+        match snuggest(rest, containers) {
+            Some(p) => parcels.push(p),
+            None => left.extend(rest),
+        }
+    }
+    for batch in left.chunks(MAX_PACKED_UNITS) {
+        parcels.extend(fill(batch, containers));
+    }
+    parcels
+}
+
+/// The container that sends `count` of `item` for the least chargeable
+/// weight per unit when full, how many it holds, and the room they take.
+/// Fewer than a container holds fill it only partly. `None` when no
+/// container holds more than one.
+fn fullest<'c, 'p>(
+    item: &Item,
+    count: usize,
+    containers: &'c [Container<'p>],
+) -> Option<(&'c Container<'p>, usize, Size)> {
+    let item_g = i64::from(item.weight_g.max(0));
+    let mut best: Option<(&Container, usize, Size, i64)> = None;
+    for c in containers {
+        let by_weight = if item_g == 0 {
+            i64::MAX
+        } else {
+            (c.max_g - i64::from(c.packaging.weight_g)) / item_g
+        };
+        let most = usize::try_from(by_weight.min(count as i64)).unwrap_or(0);
+        let Some((per, extent)) = stacked(item.size(), most, c.inside) else {
+            continue;
+        };
+        if per < 2 {
+            continue;
+        }
+        let units = vec![item; per];
+        let charged = c.parcel(&units, extent).chargeable_weight_g();
+        // Cheapest per unit; then the one holding more.
+        let better = best.as_ref().is_none_or(|&(_, bp, _, bc)| {
+            let (mine, theirs) = (i128::from(charged) * bp as i128, i128::from(bc) * per as i128);
+            mine < theirs || (mine == theirs && per > bp)
+        });
+        if better {
+            best = Some((c, per, extent, charged));
+        }
+    }
+    best.map(|(c, per, extent, _)| (c, per, extent))
+}
+
+/// `units` of one SKU, stacked, in whichever container charges least for
+/// them. `None` for fewer than two, or when none holds them all.
+fn snuggest(units: &[&Item], containers: &[Container]) -> Option<Parcel> {
+    let item = units.first()?;
+    if units.len() < 2 {
+        return None;
+    }
+    containers
+        .iter()
+        .filter(|c| c.holds_weight(weight(units)))
+        .filter_map(|c| {
+            let (n, extent) = stacked(item.size(), units.len(), c.inside)?;
+            (n == units.len()).then(|| c.parcel(units, extent))
+        })
+        .min_by_key(Parcel::chargeable_weight_g)
+}
+
+/// Up to `most` of one size stacked in rows and layers in `inside`, turned
+/// whichever way holds the most: how many, and the room they take. This is
+/// how identical things are packed by hand, and it's instant where the 3D
+/// packer takes seconds. `None` if not even one fits.
+fn stacked(item: Size, most: usize, inside: Size) -> Option<(usize, Size)> {
+    let [l, w, h] = [item.length_mm.max(1), item.width_mm.max(1), item.height_mm.max(1)];
+    let turns = [[l, w, h], [l, h, w], [w, l, h], [w, h, l], [h, l, w], [h, w, l]];
+    let room = [inside.length_mm, inside.width_mm, inside.height_mm];
+    let mut best: Option<(usize, Size)> = None;
+    for [a, b, c] in turns {
+        let across = [room[0] / a, room[1] / b, room[2] / c].map(|n| usize::try_from(n).unwrap_or(0));
+        let n = (across[0] * across[1] * across[2]).min(most);
+        if n == 0 {
+            continue;
+        }
+        // Fill a row, then a layer, then stack layers.
+        let rows = n.div_ceil(across[0]);
+        let layers = n.div_ceil(across[0] * across[1]);
+        let side = |count: usize, d: i32| i32::try_from(count).unwrap_or(i32::MAX).saturating_mul(d);
+        let extent = Size::new(side(n.min(across[0]), a), side(rows.min(across[1]), b), side(layers, c));
+        let better = best
+            .as_ref()
+            .is_none_or(|&(bn, be)| n > bn || (n == bn && extent.volume_mm3() < be.volume_mm3()));
+        if better {
+            best = Some((n, extent));
+        }
+    }
+    best
+}
+
 /// The ways worth pricing for `items` (one per unit), using the active
 /// `packagings`. Empty only when there's nothing to pack.
 ///
@@ -317,15 +449,14 @@ fn smallest_holding(items: &[&Item], containers: &[Container]) -> Option<Parcel>
 /// - **All in boxes.**
 ///
 /// Without boxes, fragile items are sent at their own size: wrap them well.
-pub fn plans(items: &[Item], packagings: &[Packaging]) -> Vec<Plan> {
+/// No flyer or box is filled past `max_parcel_g`, packaging included; a
+/// heavier item is sent in its own box.
+pub fn plans(items: &[Item], packagings: &[Packaging], max_parcel_g: i32) -> Vec<Plan> {
     if items.is_empty() {
         return Vec::new();
     }
-    if items.len() > MAX_PACKED_UNITS {
-        return vec![all_together(items)];
-    }
-    let flyers = containers(packagings, PackagingKind::Satchel);
-    let boxes = containers(packagings, PackagingKind::Box);
+    let flyers = containers(packagings, PackagingKind::Satchel, max_parcel_g);
+    let boxes = containers(packagings, PackagingKind::Box, max_parcel_g);
     let only = |kinds: &[Packing]| -> Vec<&Item> { items.iter().filter(|i| kinds.contains(&i.packing)).collect() };
     let soft = only(&[Packing::Satchel]);
     let boxed = only(&[Packing::PreBoxed]);
@@ -334,22 +465,22 @@ pub fn plans(items: &[Item], packagings: &[Packaging]) -> Vec<Plan> {
     let own = |xs: &[&Item]| -> Vec<Parcel> { xs.iter().map(|i| own_box(i)).collect() };
 
     let mut candidates = vec![
-        [fill(&soft, &flyers), own(&boxed), fill(&fragile, &boxes)].concat(),
+        [fill_many(&soft, &flyers), own(&boxed), fill_many(&fragile, &boxes)].concat(),
         [
-            fill(&only(&[Packing::Satchel, Packing::PreBoxed]), &flyers),
-            fill(&fragile, &boxes),
+            fill_many(&only(&[Packing::Satchel, Packing::PreBoxed]), &flyers),
+            fill_many(&fragile, &boxes),
         ]
         .concat(),
     ];
     if !boxes.is_empty() {
         candidates.push(
             [
-                fill(&soft, &flyers),
-                fill(&only(&[Packing::PreBoxed, Packing::RequiresBox]), &boxes),
+                fill_many(&soft, &flyers),
+                fill_many(&only(&[Packing::PreBoxed, Packing::RequiresBox]), &boxes),
             ]
             .concat(),
         );
-        candidates.push(fill(&everything, &boxes));
+        candidates.push(fill_many(&everything, &boxes));
     }
     let mut found: Vec<Plan> = Vec::new();
     for mut parcels in candidates {
@@ -360,36 +491,6 @@ pub fn plans(items: &[Item], packagings: &[Packaging]) -> Vec<Plan> {
         }
     }
     found
-}
-
-/// Everything in one box about the size of it all: a cube of the items'
-/// volume, at least as big as the biggest item.
-fn all_together(items: &[Item]) -> Plan {
-    let all: Vec<&Item> = items.iter().collect();
-    let volume: i64 = items.iter().map(|i| i.size().volume_mm3()).sum();
-    // Rounded up, so the cube holds the volume.
-    let side = (volume as f64).cbrt().ceil() as i32;
-    let biggest = items.iter().fold([0; 3], |most, i| {
-        let s = longest_first(i.size());
-        [s.length_mm, s.width_mm, s.height_mm]
-            .iter()
-            .zip(most)
-            .map(|(a, b)| (*a).max(b))
-            .collect::<Vec<_>>()
-            .try_into()
-            .expect("three sides")
-    });
-    let inside = Size::new(side.max(biggest[0]), side.max(biggest[1]), side.max(biggest[2]));
-    Plan {
-        parcels: vec![Parcel {
-            kind: ParcelKind::Box,
-            packaging_id: None,
-            name: "Everything together".into(),
-            size: longest_first(grow(inside, BOX_WALLS_MM)),
-            weight_g: clamp_g(weight(&all)),
-            contents: contents(&all),
-        }],
-    }
 }
 
 /// The plan most likely cheapest when there are no prices to compare: the
@@ -405,6 +506,10 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    fn plans(items: &[Item], packagings: &[Packaging]) -> Vec<Plan> {
+        super::plans(items, packagings, DEFAULT_MAX_PARCEL_G)
+    }
 
     fn packaging(n: u128, kind: PackagingKind, name: &str, size: Size, max_weight_g: Option<i32>) -> Packaging {
         Packaging {
@@ -573,6 +678,82 @@ mod tests {
         assert!(plans(&[], &p).is_empty());
     }
 
+    fn box_l() -> Vec<Packaging> {
+        let mut p = with_box();
+        p.push(packaging(
+            4,
+            PackagingKind::Box,
+            "Box L",
+            Size::new(400, 300, 300),
+            None,
+        ));
+        p
+    }
+
+    fn units(plan: &Plan, sku: Uuid) -> i32 {
+        plan.parcels
+            .iter()
+            .flat_map(|p| &p.contents)
+            .filter(|l| l.sku_id == sku)
+            .map(|l| l.quantity)
+            .sum()
+    }
+
+    #[test]
+    fn big_baskets_fill_real_boxes() {
+        let mugs = vec![stock("mug"); 50];
+        let started = std::time::Instant::now();
+        let plans = plans(&mugs, &box_l());
+        assert!(started.elapsed().as_millis() < 2000, "took {:?}", started.elapsed());
+        for plan in &plans {
+            assert_eq!(units(plan, stock("mug").sku_id), 50);
+            for p in &plan.parcels {
+                assert_eq!(p.kind, ParcelKind::Box, "{p:?}");
+                assert!(p.packaging_id.is_some(), "a box the shop has");
+            }
+        }
+        // Full boxes, not one box a mug.
+        assert!(
+            best_guess(&plans).unwrap().parcels.len() <= 4,
+            "{:?}",
+            plans[0].parcels.len()
+        );
+    }
+
+    #[test]
+    fn big_mixed_baskets_pack_every_item_once() {
+        let mut items = vec![stock("mug"); 30];
+        items.extend(vec![stock("bottle"); 25]);
+        items.extend(vec![stock("knife"); 3]);
+        items.push(stock("wok"));
+        items.extend(vec![stock("canister"); 7]);
+        let started = std::time::Instant::now();
+        let plans = plans(&items, &box_l());
+        assert!(started.elapsed().as_millis() < 3000, "took {:?}", started.elapsed());
+        for plan in &plans {
+            for (name, n) in [("mug", 30), ("bottle", 25), ("knife", 3), ("wok", 1), ("canister", 7)] {
+                assert_eq!(units(plan, stock(name).sku_id), n, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_parcel_is_heavier_than_the_shop_allows() {
+        let pans = vec![stock("dining box"); 12];
+        for plan in super::plans(&pans, &box_l(), 3000) {
+            for p in &plan.parcels {
+                if p.kind != ParcelKind::OwnBox {
+                    assert!(p.weight_g <= 3000, "{p:?}");
+                }
+            }
+            assert_eq!(units(&plan, stock("dining box").sku_id), 12);
+        }
+        let heavy = vec![stock("bottle"); 30];
+        for plan in super::plans(&heavy, &box_l(), 2000) {
+            assert!(plan.parcels.iter().all(|p| p.weight_g <= 2000), "{plan:?}");
+        }
+    }
+
     fn packing() -> impl Strategy<Value = Packing> {
         prop_oneof![
             Just(Packing::Satchel),
@@ -656,6 +837,31 @@ mod tests {
         #[test]
         fn same_basket_same_plans(items in prop::collection::vec(item(), 1..6), shop in shop()) {
             prop_assert_eq!(plans(&items, &shop), plans(&items, &shop));
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+
+        #[test]
+        fn big_baskets_ship_every_item_once(kinds in prop::collection::vec((item(), 8..15usize), 3..5), shop in shop()) {
+            let items: Vec<Item> = kinds.into_iter().flat_map(|(i, n)| vec![i; n]).collect();
+            let mut want: HashMap<Uuid, i32> = HashMap::new();
+            for i in &items {
+                *want.entry(i.sku_id).or_default() += 1;
+            }
+            for plan in plans(&items, &shop) {
+                let mut got: HashMap<Uuid, i32> = HashMap::new();
+                for p in &plan.parcels {
+                    for l in &p.contents {
+                        *got.entry(l.sku_id).or_default() += l.quantity;
+                    }
+                    if p.kind != ParcelKind::OwnBox {
+                        prop_assert!(p.weight_g <= DEFAULT_MAX_PARCEL_G);
+                    }
+                }
+                prop_assert_eq!(&got, &want);
+            }
         }
     }
 }

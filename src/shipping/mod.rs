@@ -134,6 +134,11 @@ pub struct ShippingOption {
     /// The parcels it's priced for, and what goes in each. Empty for pickup.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parcels: Vec<packing::Parcel>,
+    /// A big order, or one in more parcels than the shop's
+    /// `check_parcels_over`: staff check its parcels before booking, and may
+    /// change them. A storefront can say so.
+    #[serde(default)]
+    pub check_parcels: bool,
 }
 
 impl ShippingOption {

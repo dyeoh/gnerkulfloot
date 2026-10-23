@@ -494,6 +494,7 @@ impl EasyParcel {
                     price,
                     details: None,
                     parcels: req.plans[plan].parcels.clone(),
+                    check_parcels: false,
                 }
             })
             .collect())

@@ -41,6 +41,7 @@ impl ShippingAdapter for Pickup {
             // doesn't rewrite where past orders said to collect.
             details: Some(point.details()),
             parcels: Vec::new(),
+            check_parcels: false,
         }])
     }
 }

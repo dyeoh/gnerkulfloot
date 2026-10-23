@@ -84,10 +84,11 @@ pub async fn compare(
                 size: None,
                 weight_g: i32::try_from(weight_g).unwrap_or(i32::MAX),
             };
-            let plans: Vec<_> = packing::best_guess(&packing::plans(&[item], &packagings))
-                .into_iter()
-                .cloned()
-                .collect();
+            let plans: Vec<_> =
+                packing::best_guess(&packing::plans(&[item], &packagings, settings.max_parcel_weight_g))
+                    .into_iter()
+                    .cloned()
+                    .collect();
             let req = ShipmentRequest {
                 currency: Currency::MYR,
                 destination: Destination {

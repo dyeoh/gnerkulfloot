@@ -177,8 +177,12 @@ send an order isn't always one parcel, or the smallest box.
   cheapest plan. Adapters that don't price parcels get `best_guess`.
 - The chosen option's parcels become the order's (`order_parcels`), and each
   parcel is booked on its own. Packing is CPU work, so checkout runs it in
-  `spawn_blocking`, and past `MAX_PACKED_UNITS` it prices one box of the
-  combined size instead.
+  `spawn_blocking`. Past `MAX_PACKED_UNITS` the 3D packer is too slow, so each
+  SKU is stacked in a grid into full containers first (`fill_many`) and only
+  the stragglers go through the packer. Never invent a parcel the shop
+  doesn't have: every parcel is a real flyer or box, or an item in its own.
+- Containers never exceed the shop's `max_parcel_weight_g`: couriers refuse
+  heavier parcels.
 - A flyer is tried at a few thicknesses, as a box that loses that much off its
   length and width, and it's measured by what's in it. A box is measured from
   outside.

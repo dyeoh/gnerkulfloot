@@ -163,6 +163,24 @@ pub struct ShippingSettings {
     /// EasyParcel courier ids to offer (e.g. `EP-CR0DF`); empty offers every courier.
     pub couriers: Vec<String>,
     pub markup: Markup,
+    /// The heaviest parcel to pack, in grams, packaging included. Heavier
+    /// orders are split; something heavier on its own is sent as it is.
+    #[serde(default = "default_max_parcel_weight_g")]
+    #[schema(default = 30000, minimum = 1000, maximum = 70000)]
+    pub max_parcel_weight_g: i32,
+    /// An order needing more parcels than this is marked for staff to check
+    /// before they book it.
+    #[serde(default = "default_check_parcels_over")]
+    #[schema(default = 10, minimum = 1, maximum = 100)]
+    pub check_parcels_over: i32,
+}
+
+fn default_max_parcel_weight_g() -> i32 {
+    crate::shipping::packing::DEFAULT_MAX_PARCEL_G
+}
+
+fn default_check_parcels_over() -> i32 {
+    10
 }
 
 impl ShippingSettings {
@@ -215,6 +233,12 @@ impl ShippingSettings {
         if !(1..=20).contains(&self.max_options) {
             return bad("max_options must be between 1 and 20");
         }
+        if !(1000..=70_000).contains(&self.max_parcel_weight_g) {
+            return bad("max_parcel_weight_g must be between 1000 and 70000");
+        }
+        if !(1..=100).contains(&self.check_parcels_over) {
+            return bad("check_parcels_over must be between 1 and 100");
+        }
         let m = self.markup;
         if !(0..=10_000).contains(&m.percent_bp) {
             return bad("markup.percent_bp must be between 0 and 10000");
@@ -237,7 +261,7 @@ pub async fn load(conn: &mut PgConnection) -> Result<ShippingSettings, sqlx::Err
                   service_method AS "service_method: ServiceMethod", max_options, couriers,
                   markup_bp, markup_fixed_amount, round_up_to_amount, markup_currency,
                   pickup_name, pickup_address_1, pickup_address_2, pickup_city, pickup_state, pickup_postcode,
-                  pickup_country, pickup_hours
+                  pickup_country, pickup_hours, max_parcel_weight_g, check_parcels_over
            FROM shipping_settings"#
     )
     .fetch_one(conn)
@@ -274,6 +298,8 @@ pub async fn load(conn: &mut PgConnection) -> Result<ShippingSettings, sqlx::Err
             fixed: Money::new(r.markup_fixed_amount, currency),
             round_up_to: Money::new(r.round_up_to_amount, currency),
         },
+        max_parcel_weight_g: r.max_parcel_weight_g,
+        check_parcels_over: r.check_parcels_over,
     })
 }
 
@@ -308,7 +334,7 @@ pub async fn save(
            round_up_to_amount = $14, markup_currency = $15, methods = $16,
            pickup_name = $17, pickup_address_1 = $18, pickup_address_2 = $19, pickup_city = $20,
            pickup_state = $21, pickup_postcode = $22, pickup_country = $23, pickup_hours = $24,
-           updated_at = now()",
+           max_parcel_weight_g = $25, check_parcels_over = $26, updated_at = now()",
         s.origin.name.trim(),
         s.origin.phone.trim(),
         s.origin.address_1.trim(),
@@ -333,6 +359,8 @@ pub async fn save(
         s.pickup.postcode.trim(),
         s.pickup.country,
         s.pickup.hours.trim(),
+        s.max_parcel_weight_g,
+        s.check_parcels_over,
     )
     .execute(&mut *conn)
     .await?;

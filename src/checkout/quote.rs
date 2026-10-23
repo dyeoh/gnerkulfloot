@@ -212,10 +212,12 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     let subtotal = Money::sum(currency, quote_lines.iter().map(|l| l.subtotal))?;
 
     // Pickup needs no parcels; anything else is priced as it'll be packed.
+    let units = items.len();
     let plans = if methods.iter().any(|m| *m != ShippingMethod::Pickup) {
         let packagings = packagings::active(&mut *db.acquire().await?).await?;
+        let max_parcel_g = settings.max_parcel_weight_g;
         // Packing is CPU work; keep it off the threads serving requests.
-        tokio::task::spawn_blocking(move || packing::plans(&items, &packagings))
+        tokio::task::spawn_blocking(move || packing::plans(&items, &packagings, max_parcel_g))
             .await
             .map_err(|e| shipping::ShippingError::Provider(format!("packing failed: {e}")))?
     } else {
@@ -228,7 +230,12 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
         subtotal,
         plans,
     };
-    let shipping_options = shipping::quote_all(pricing.shipping, &methods, &shipment).await?;
+    let mut shipping_options = shipping::quote_all(pricing.shipping, &methods, &shipment).await?;
+    // Packed in batches, or in many parcels: staff look before booking.
+    for o in shipping_options.iter_mut().filter(|o| !o.is_pickup()) {
+        o.check_parcels = units > packing::MAX_PACKED_UNITS
+            || o.parcels.len() > usize::try_from(settings.check_parcels_over).unwrap_or(usize::MAX);
+    }
     let shipping = match &req.shipping_option_id {
         Some(id) => Some(
             shipping_options

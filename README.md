@@ -569,8 +569,17 @@ that weighs least as charged. The shipping option says which parcels it is
 
 - Fragile items with no boxes on the list go at their own size: wrap them well.
 - An item with no `size` is packed as if it took no room.
-- A basket of more than 20 units is priced as one box of its combined size, so
-  that checkout stays quick. Split it before booking.
+- No flyer or box is packed heavier than `max_parcel_weight_g` (30 kg unless
+  you change it), packaging included. Something heavier on its own goes as it
+  is.
+- In a basket of more than 20 units, each product first fills the flyer or box
+  that sends it cheapest per unit, stacked in rows and layers, as many times as
+  it's full. The rest goes in the snuggest one that holds it, and what's still
+  left is packed as usual, 20 at a time. That keeps checkout quick.
+- An option for a basket that big, or in more parcels than
+  `check_parcels_over` (10 unless you change it), has `check_parcels: true`.
+  Staff should look at its parcels before booking, and a storefront can tell
+  the shopper that shipping may be confirmed.
 
 **Which boxes to have made.** `gnerkulfloot shipping suggest-boxes` suggests
 box sizes for your products. It uses every variant alone, every pair of
@@ -628,7 +637,7 @@ or unused for too long), the status says so and an admin connects again.
 
 | Endpoint | What |
 |---|---|
-| `GET` / `PUT /v1/admin/shipping/settings` | `origin` (name, phone, address, `postcode`, `subdivision` such as `MY-13`, `country`), `service_method` (`dropoff` or `pickup`), `max_options` (how many couriers checkout shows), `couriers` (EasyParcel courier ids to offer; empty = all), `markup` (`percent_bp`, `fixed`, `round_up_to`) |
+| `GET` / `PUT /v1/admin/shipping/settings` | `origin` (name, phone, address, `postcode`, `subdivision` such as `MY-13`, `country`), `service_method` (`dropoff` or `pickup`), `max_options` (how many couriers checkout shows), `couriers` (EasyParcel courier ids to offer; empty = all), `markup` (`percent_bp`, `fixed`, `round_up_to`), `max_parcel_weight_g` (1000–70000), `check_parcels_over` (1–100) |
 | `GET /v1/admin/shipping/easyparcel/couriers` | the couriers EasyParcel offers from your ship-from address, `[{courier_id, name}]`: put the ones to offer in `couriers` |
 
 Nothing is offered at checkout until the origin postcode and state are set.

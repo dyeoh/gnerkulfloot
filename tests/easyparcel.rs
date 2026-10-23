@@ -1974,25 +1974,76 @@ async fn baskets_are_priced_booked_and_cancelled_as_the_parcels_they_go_in(db: P
 }
 
 #[sqlx::test]
-async fn big_baskets_are_priced_as_one_box(db: PgPool) {
+async fn big_baskets_are_priced_as_full_boxes(db: PgPool) {
     let s = shop(db, 5).await;
     let mug = product(&s, "Enamel mug", "requires_box", [110, 80, 80], 150).await;
     let res = send(
         &s.app,
         "POST",
-        "/v1/checkout/quote",
-        None,
-        Some(json!({
-            "currency": "MYR", "lines": [{"sku_id": mug, "quantity": 30}],
-            "destination": {"country": "MY", "state": "Kuala Lumpur", "postcode": "50450"},
-        })),
+        "/v1/admin/shipping/packagings",
+        Some(&s.admin),
+        Some(
+            json!({"kind": "box", "name": "Box M", "size": {"length_mm": 300, "width_mm": 250, "height_mm": 200},
+                    "max_weight_g": 10000, "weight_g": 200, "active": true}),
+        ),
     )
     .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    let quote = |quantity: i32| {
+        let (app, mug) = (s.app.clone(), mug.clone());
+        async move {
+            let res = send(
+                &app,
+                "POST",
+                "/v1/checkout/quote",
+                None,
+                Some(json!({
+                    "currency": "MYR", "lines": [{"sku_id": mug, "quantity": quantity}],
+                    "destination": {"country": "MY", "state": "Kuala Lumpur", "postcode": "50450"},
+                })),
+            )
+            .await;
+            assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+            option(&res.json, "easyparcel:EP-CS050").clone()
+        }
+    };
+
+    // 30 mugs: two full boxes of 12 stacked mugs, and the last 6 in a third.
+    let o = quote(30).await;
+    let parcels = o["parcels"].as_array().unwrap();
+    let mut counts: Vec<i64> = parcels
+        .iter()
+        .map(|p| {
+            assert_eq!(p["name"], "Box M", "{p}");
+            p["contents"][0]["quantity"].as_i64().unwrap()
+        })
+        .collect();
+    counts.sort_unstable();
+    assert_eq!(counts, [6, 12, 12]);
+    assert_eq!(o["check_parcels"], true, "a big order is checked before booking");
+
+    // A few mugs aren't flagged.
+    assert_eq!(quote(3).await["check_parcels"], false);
+
+    // The shop's heaviest parcel splits them further, and many parcels are flagged.
+    let res = set(&s, json!({"max_parcel_weight_g": 1000, "check_parcels_over": 3})).await;
     assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
-    let parcels = &option(&res.json, "easyparcel:EP-CS050")["parcels"];
-    assert_eq!(parcels.as_array().unwrap().len(), 1);
-    assert_eq!(parcels[0]["name"], "Everything together");
-    assert_eq!(parcels[0]["weight_g"], 4500);
+    assert_eq!(res.json["max_parcel_weight_g"], 1000);
+    let o = quote(10).await;
+    let parcels = o["parcels"].as_array().unwrap();
+    assert!(parcels.len() >= 2, "{parcels:?}");
+    assert!(
+        parcels.iter().all(|p| p["weight_g"].as_i64().unwrap() <= 1000),
+        "{parcels:?}"
+    );
+    assert_eq!(o["check_parcels"], parcels.len() > 3);
+
+    for (bad, why) in [
+        (json!({"max_parcel_weight_g": 500}), "too light"),
+        (json!({"check_parcels_over": 0}), "never"),
+    ] {
+        assert_eq!(set(&s, bad).await.status, StatusCode::BAD_REQUEST, "{why}");
+    }
 }
 
 #[sqlx::test]
