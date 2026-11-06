@@ -1,0 +1,11 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gnerkulfloot
+spec:
+  # Keeps a node drain from taking the shop down to zero while the HPA is at
+  # its floor of two.
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gnerkulfloot

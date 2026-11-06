@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gnerkulfloot-config
+data:
+  # Mounted as a file rather than set as GNK__* environment variables, because
+  # two of these settings are arrays and the TOML file is the documented way to
+  # express them. Secrets still arrive as env vars, which win over this file.
+  gnerkulfloot.toml: |
+    [server]
+    bind = "0.0.0.0:8080"
+    log_format = "json"
+
+    # CIDRs the X-Forwarded-For chain is trusted from. Behind an ingress
+    # controller the peer address is another pod, so without this every
+    # shopper shares one rate-limit bucket. Narrow this to the real pod CIDR;
+    # 0.0.0.0/0 would let any client spoof its own address.
+    trusted_proxies = ["10.0.0.0/8"]
+
+    # Origins of the storefront. Browsers cannot call the API from any other.
+    cors_origins = []
+
+    [storage]
+    # Running more than one replica requires object storage. The local adapter
+    # writes to the pod's own filesystem, so an image uploaded through one pod
+    # would 404 from the others at random, depending on which pod the Service
+    # picked. This is what makes horizontal scaling correct rather than merely
+    # possible.
+    adapter = "s3"
+    bucket = "media"
+    region = "auto"
