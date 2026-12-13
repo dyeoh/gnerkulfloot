@@ -239,6 +239,8 @@ pub struct StoreVariant {
     pub compare_at: Option<Money>,
     /// Exact stock levels stay private; shoppers only learn whether they can buy.
     pub in_stock: bool,
+    /// The most one order may take; `null` for no limit.
+    pub max_per_order: Option<i32>,
 }
 
 /// A product page. Inactive products and products with no price in
@@ -253,8 +255,8 @@ pub async fn get(db: &PgPool, storage: &Storage, slug: &str, currency: Currency)
     .ok_or(CatalogError::NotFound)?;
 
     let variants: Vec<StoreVariant> = sqlx::query!(
-        "SELECT s.id, s.code, s.name, s.options, s.stock_available, sp.price_amount AS \"price_amount?\",
-                sp.compare_at_amount
+        "SELECT s.id, s.code, s.name, s.options, s.stock_available, s.max_per_order,
+                sp.price_amount AS \"price_amount?\", sp.compare_at_amount
          FROM skus s LEFT JOIN sku_prices sp ON sp.sku_id = s.id AND sp.price_currency = $2
          WHERE s.product_id = $1 AND s.active
          ORDER BY s.position, s.created_at",
@@ -272,6 +274,7 @@ pub async fn get(db: &PgPool, storage: &Storage, slug: &str, currency: Currency)
         price: v.price_amount.map(|a| Money::new(a, currency)),
         compare_at: v.compare_at_amount.map(|a| Money::new(a, currency)),
         in_stock: v.stock_available > 0,
+        max_per_order: v.max_per_order,
     })
     .collect();
     if !variants.iter().any(|v| v.price.is_some()) {

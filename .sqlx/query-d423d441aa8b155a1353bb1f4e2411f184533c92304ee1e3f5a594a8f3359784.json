@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipping_settings SET origin_phone = ''",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d423d441aa8b155a1353bb1f4e2411f184533c92304ee1e3f5a594a8f3359784"
+}

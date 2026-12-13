@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE orders SET status = 'fulfilled', fulfilled_at = now(), updated_at = now()\n             WHERE id = $1 AND status = 'paid'\n               AND NOT EXISTS (SELECT 1 FROM order_parcels p WHERE p.order_id = $1 AND NOT EXISTS (\n                   SELECT 1 FROM shipments s WHERE s.parcel_id = p.id AND s.status = 'booked'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ea369afc34d8b4385ef2bfc797cb1267d81189bbc340def7ae381c1674e493f5"
+}

@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, kind AS \"kind: PackagingKind\", name, length_mm, width_mm, height_mm, max_weight_g, weight_g,\n                  active, position\n           FROM packagings\n           WHERE ($1::uuid IS NULL OR id = $1) AND (active OR NOT $2)\n           ORDER BY position, kind, name, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind: PackagingKind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "length_mm",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "width_mm",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "height_mm",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "max_weight_g",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "weight_g",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 8,
+        "name": "active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 9,
+        "name": "position",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "22ce346b6ce68af2512f25e9fa10662deffa59c783fd38377b51e2939a0bbb92"
+}

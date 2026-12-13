@@ -1,18 +1,24 @@
 //! Public checkout: quoting a basket, placing orders, and viewing them.
 
+use std::net::SocketAddr;
+
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{ConnectInfo, Path, Query, State, rejection::ExtensionRejection},
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use utoipa::IntoParams;
 use utoipa_axum::{router::OpenApiRouter, routes};
 use uuid::Uuid;
 
 use crate::{
-    auth::extract::{CurrentUser, OptionalUser},
+    auth::{
+        Role,
+        extract::{CurrentUser, OptionalUser},
+    },
     catalog::storefront::Page,
     checkout::{
         orders::{self, ListQuery, NewOrder, OrderSummary, OrderView, PlacedOrder, Placement},
@@ -21,6 +27,7 @@ use crate::{
     error::{AppError, Problem},
     http::docs::{BadRequest, NotFound, RateLimited, Unauthorized},
     payments::{self, PaymentView},
+    ratelimit,
     state::AppState,
 };
 
@@ -29,11 +36,16 @@ const ORDER_TOKEN: HeaderName = HeaderName::from_static("x-order-token");
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(quote_basket))
         .routes(routes!(get_order))
         // Not under the "orders" limit: an order page polls it while it waits.
         .routes(routes!(check_payment))
         .routes(routes!(list_my_orders))
+}
+
+/// Quoting a basket; mounted behind the "quotes" rate limit, since packing
+/// it into parcels is CPU work anyone can ask for.
+pub fn quote_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(quote_basket))
 }
 
 /// Placing and paying for orders; mounted behind the "orders" rate limit,
@@ -61,6 +73,7 @@ pub fn order_routes() -> OpenApiRouter<AppState> {
             body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`unknown_shipping_option`: the chosen option doesn't ship there",
             body = Problem, content_type = "application/problem+json"),
+        (status = 429, response = RateLimited),
     ),
 )]
 async fn quote_basket(State(state): State<AppState>, Json(body): Json<QuoteRequest>) -> Result<Json<Quote>, AppError> {
@@ -91,15 +104,19 @@ async fn quote_basket(State(state): State<AppState>, Json(body): Json<QuoteReque
         (status = 400, response = BadRequest),
         (status = 409, description = "`out_of_stock` (with `sku_id` and `available`) or `unavailable` (with `sku_id`)",
             body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "`shipping_unavailable`, `unknown_shipping_option`, or \
+        (status = 422, description = "`shipping_unavailable`, `unknown_shipping_option`, \
+            `over_order_limit` (with `sku_id` and `max`: more than one order may take), or \
             `idempotency_key_reused` (the key was used for a different order)",
             body = Problem, content_type = "application/problem+json"),
-        (status = 429, response = RateLimited),
+        (status = 429, description = "Rate limited, or `too_many_unpaid` (with `max`): this client already has \
+            that many orders awaiting payment",
+            body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn create_order(
     State(state): State<AppState>,
     OptionalUser(user): OptionalUser,
+    peer: Result<ConnectInfo<SocketAddr>, ExtensionRejection>,
     headers: HeaderMap,
     Json(body): Json<NewOrder>,
 ) -> Result<Response, AppError> {
@@ -108,7 +125,27 @@ async fn create_order(
         .map(|v| v.to_str())
         .transpose()
         .map_err(|_| AppError::BadRequest("Idempotency-Key must be ASCII".into()))?;
-    let placement = orders::place(&state.db, &state.pricing(), body, user.map(|u| u.id), key).await?;
+    // Who's asking, hashed so the address itself is never stored. Staff
+    // taking phone orders aren't counted.
+    let staff = user
+        .as_ref()
+        .is_some_and(|u| matches!(u.role, Role::Admin | Role::Staff));
+    let client = (!staff)
+        .then(|| {
+            let peer = peer.ok().map(|ConnectInfo(addr)| addr.ip());
+            ratelimit::client_bucket(peer, &headers, &state.config.server.trusted_proxies)
+        })
+        .flatten()
+        .map(|bucket| Sha256::digest(bucket.as_bytes()).to_vec());
+    let placement = orders::place(
+        &state.db,
+        &state.pricing(),
+        body,
+        user.map(|u| u.id),
+        key,
+        client.as_deref(),
+    )
+    .await?;
     Ok(match placement {
         Placement::Created(body) => (StatusCode::CREATED, Json(body)).into_response(),
         Placement::Replayed(body) => (

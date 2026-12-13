@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE packagings SET\n             name         = COALESCE($2, name),\n             length_mm    = $3,\n             width_mm     = $4,\n             height_mm    = $5,\n             max_weight_g = $6,\n             weight_g     = COALESCE($7, weight_g),\n             active       = COALESCE($8, active),\n             position     = COALESCE($9, position),\n             updated_at   = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Bool",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "781ca18dd75a8867b730d4817e6132565247396da9184f0eadcd12219ebc7b30"
+}

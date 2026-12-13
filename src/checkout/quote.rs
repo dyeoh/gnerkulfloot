@@ -1,7 +1,7 @@
 //! Pricing a basket: line prices, shipping options, tax and the total.
 //! Quoting is read-only; it never holds stock.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::LazyLock};
 
 use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
@@ -10,10 +10,21 @@ use uuid::Uuid;
 
 use super::{CheckoutError, Pricing};
 use crate::{
+    catalog::products::Packing,
     money::Money,
-    shipping::{self, Destination, ShipmentRequest, ShippingOption},
+    shipping::{
+        self, Destination, ShipmentRequest, ShippingMethod, ShippingOption, Size, packagings, packing, pickup, settings,
+    },
     tax::{self, TaxRate},
 };
+
+/// One permit per core for packing. Anyone can ask for a quote, and packing
+/// shares tokio's blocking threads with password hashing and image
+/// processing: past this many at once, quotes wait their turn instead of
+/// crowding those out. The request timeout bounds the wait.
+static PACKING: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| {
+    tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get))
+});
 
 #[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct LineInput {
@@ -27,8 +38,13 @@ pub struct QuoteRequest {
     #[schema(value_type = Option<String>, example = "MYR")]
     pub currency: Option<Currency>,
     pub lines: Vec<LineInput>,
-    pub destination: Destination,
-    /// Picks a shipping option from a previous quote; the cheapest otherwise.
+    /// Where it's going. Leave it out (before the shopper has typed an
+    /// address) to see only pickup, if the shop offers it.
+    #[serde(default)]
+    pub destination: Option<Destination>,
+    /// Picks a shipping option from a previous quote. Otherwise the cheapest
+    /// delivery, or pickup when it's all there is. Picking up (`pickup:shop`)
+    /// taxes the order where it's collected.
     pub shipping_option_id: Option<String>,
 }
 
@@ -110,15 +126,40 @@ pub(crate) fn merge_lines(
 ///
 /// # Errors
 /// `Unavailable` for a SKU that isn't for sale in this currency,
+/// `OverOrderLimit` for more of one than an order may take,
 /// `UnknownShippingOption` if the chosen option doesn't apply.
 pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Result<Quote, CheckoutError> {
     let currency = req.currency.unwrap_or(pricing.shop.default_currency);
     let lines = merge_lines(&req.lines, pricing.checkout.max_lines, pricing.checkout.max_quantity)?;
-    let destination = req.destination.normalized().map_err(CheckoutError::InvalidInput)?;
+    let destination = req
+        .destination
+        .as_ref()
+        .map(|d| d.normalized().map_err(CheckoutError::InvalidInput))
+        .transpose()?;
+    let settings = settings::load(&mut *db.acquire().await?).await?;
+    let pickup = settings.pickup.destination();
+    // Collected orders are taxed where they're sold, not where the shopper lives.
+    let tax_destination = match &destination {
+        Some(d) if req.shipping_option_id.as_deref() != Some(pickup::OPTION_ID) => d.clone(),
+        _ => pickup.clone(),
+    };
+    // Without an address only pickup can be offered.
+    let methods: Vec<ShippingMethod> = match destination {
+        Some(_) => settings.methods.clone(),
+        None => settings
+            .methods
+            .iter()
+            .copied()
+            .filter(|m| *m == ShippingMethod::Pickup)
+            .collect(),
+    };
+    let destination = destination.unwrap_or(pickup);
 
     let ids: Vec<Uuid> = lines.iter().map(|l| l.sku_id).collect();
     let rows = sqlx::query!(
-        r#"SELECT s.id, s.code, s.name, s.stock_available, s.weight_g, p.id AS product_id, p.name AS product_name,
+        r#"SELECT s.id, s.code, s.name, s.stock_available, s.weight_g, s.length_mm, s.width_mm, s.height_mm,
+                  s.max_per_order,
+                  p.id AS product_id, p.name AS product_name, p.packing AS "packing: Packing",
                   sp.price_amount AS "price_amount?"
            FROM skus s
            JOIN products p ON p.id = s.product_id
@@ -131,21 +172,48 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     .await?;
     let by_id: HashMap<Uuid, _> = rows.into_iter().map(|r| (r.id, r)).collect();
 
-    let rate = tax::resolve(db, pricing.tax, &destination).await?;
+    let rate = tax::resolve(db, pricing.tax, &tax_destination).await?;
     let inclusive = pricing.tax.prices_include_tax;
 
     let mut quote_lines = Vec::with_capacity(lines.len());
     let mut weight_g: i64 = 0;
+    let mut items = Vec::new();
     for line in &lines {
         let row = by_id
             .get(&line.sku_id)
             .ok_or(CheckoutError::Unavailable { sku_id: line.sku_id })?;
+        if let Some(max) = row.max_per_order
+            && line.quantity > max
+        {
+            return Err(CheckoutError::OverOrderLimit {
+                sku_id: line.sku_id,
+                max,
+            });
+        }
         let price = row
             .price_amount
             .ok_or(CheckoutError::Unavailable { sku_id: line.sku_id })?;
         let unit_price = Money::new(price, currency);
         let subtotal = unit_price.times(i64::from(line.quantity))?;
         weight_g += i64::from(row.weight_g) * i64::from(line.quantity);
+        let size = match (row.length_mm, row.width_mm, row.height_mm) {
+            (Some(l), Some(w), Some(h)) => Some(Size::new(l, w, h)),
+            _ => None,
+        };
+        let name = if row.name.is_empty() {
+            row.product_name.clone()
+        } else {
+            format!("{} ({})", row.product_name, row.name)
+        };
+        for _ in 0..line.quantity {
+            items.push(packing::Item {
+                sku_id: row.id,
+                name: name.clone(),
+                packing: row.packing,
+                size,
+                weight_g: row.weight_g,
+            });
+        }
         quote_lines.push(QuoteLine {
             sku_id: row.id,
             product_id: row.product_id,
@@ -161,13 +229,33 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     }
     let subtotal = Money::sum(currency, quote_lines.iter().map(|l| l.subtotal))?;
 
+    // Pickup needs no parcels; anything else is priced as it'll be packed.
+    let units = items.len();
+    let plans = if methods.iter().any(|m| *m != ShippingMethod::Pickup) {
+        let packagings = packagings::active(&mut *db.acquire().await?).await?;
+        let max_parcel_g = settings.max_parcel_weight_g;
+        packing::wrap(&mut items, settings.wrap_allowance_mm);
+        let _permit = PACKING.acquire().await.expect("the packing semaphore is never closed");
+        // Packing is CPU work; keep it off the threads serving requests.
+        tokio::task::spawn_blocking(move || packing::plans(&items, &packagings, max_parcel_g))
+            .await
+            .map_err(|e| shipping::ShippingError::Provider(format!("packing failed: {e}")))?
+    } else {
+        Vec::new()
+    };
     let shipment = ShipmentRequest {
         currency,
         destination,
         weight_g,
         subtotal,
+        plans,
     };
-    let shipping_options = shipping::quote_all(pricing.shipping, &shipment).await?;
+    let mut shipping_options = shipping::quote_all(pricing.shipping, &methods, &shipment).await?;
+    // Packed in batches, or in many parcels: staff look before booking.
+    for o in shipping_options.iter_mut().filter(|o| !o.is_pickup()) {
+        o.check_parcels = units > packing::MAX_PACKED_UNITS
+            || o.parcels.len() > usize::try_from(settings.check_parcels_over).unwrap_or(usize::MAX);
+    }
     let shipping = match &req.shipping_option_id {
         Some(id) => Some(
             shipping_options
@@ -176,7 +264,12 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
                 .cloned()
                 .ok_or(CheckoutError::UnknownShippingOption)?,
         ),
-        None => shipping_options.first().cloned(),
+        // An address means delivery: free pickup isn't the default, only a choice.
+        None => shipping_options
+            .iter()
+            .find(|o| !o.is_pickup())
+            .or_else(|| shipping_options.first())
+            .cloned(),
     };
 
     totals(

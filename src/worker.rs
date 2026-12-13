@@ -1,7 +1,8 @@
 //! The background worker: runs queued jobs (see [`crate::jobs`]) every couple
 //! of seconds, and periodic housekeeping every 30 seconds: expiring unpaid
-//! orders, re-checking payments whose webhook may have been lost, and deleting
-//! expired sessions, old idempotency keys and finished jobs.
+//! orders, re-checking payments whose webhook may have been lost, tracking
+//! shipments, and deleting expired sessions, old idempotency keys and
+//! finished jobs.
 //!
 //! Everything here is safe to run on all instances at once: jobs and sweeps
 //! claim their rows with `SKIP LOCKED`, and sweeps are idempotent. So there's
@@ -62,6 +63,11 @@ pub async fn run_once(state: &AppState) {
     // Before expiring orders, so a payment that landed just in time counts.
     if let Err(e) = payments::reconcile(&state.db, state.payments.as_deref()).await {
         tracing::error!(error = %e, "reconciling payments failed");
+    }
+    if let Some(ep) = &state.easyparcel
+        && let Err(e) = ep.refresh_due().await
+    {
+        tracing::error!(error = %e, "tracking EasyParcel shipments failed");
     }
     match orders::expire_due(&state.db).await {
         Ok(0) => {}

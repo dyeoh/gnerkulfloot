@@ -13,7 +13,7 @@ use crate::{
     mail::{self, MailAdapter},
     payments::{self, PaymentAdapter},
     ratelimit::{MemoryRateLimiter, RateLimiter},
-    shipping::{self, ShippingAdapter},
+    shipping::{self, EasyParcel, ShippingAdapter},
     storage::Storage,
 };
 
@@ -25,6 +25,8 @@ pub struct AppState {
     pub limiter: Arc<dyn RateLimiter>,
     pub storage: Storage,
     pub shipping: Arc<[Arc<dyn ShippingAdapter>]>,
+    /// `None` unless `[shipping.easyparcel]` is configured.
+    pub easyparcel: Option<Arc<EasyParcel>>,
     /// `None` when online payments aren't configured.
     pub payments: Option<Arc<dyn PaymentAdapter>>,
     /// Order and account emails.
@@ -43,7 +45,9 @@ impl AppState {
         // instance limits on its own.
         let limiter: Arc<dyn RateLimiter> = MemoryRateLimiter::new();
         let storage = Storage::from_config(&config.storage)?;
-        let shipping = shipping::from_config(&config.shipping.adapters, &db).into();
+        let shipping::Shipping { easyparcel, adapters } =
+            shipping::from_config(&config.shipping, &db, config.server.public_url.as_deref())?;
+        let shipping = adapters.into();
         let payments = payments::from_config(&config.payments);
         let mail = mail::from_config(&config.mail.transactional)?;
         let sign_in = Arc::new(sign_in::from_config(&config)?);
@@ -53,6 +57,7 @@ impl AppState {
             limiter,
             storage,
             shipping,
+            easyparcel,
             payments,
             mail,
             sign_in,

@@ -53,8 +53,12 @@ pub struct ServerConfig {
     pub log_format: LogFormat,
     /// Requests running longer than this are cut off with 408.
     pub request_timeout_secs: u64,
-    /// Upper bound on any request body. Image uploads are the largest legitimate bodies.
+    /// Upper bound on any request body, and the limit for image uploads, the
+    /// largest legitimate bodies.
     pub body_limit_bytes: usize,
+    /// The limit for every other body (JSON). Much smaller, so floods of big
+    /// bodies cost little to turn away.
+    pub json_body_limit_bytes: usize,
     /// Browser origins allowed to call the API (your storefront). Empty means no CORS.
     pub cors_origins: Vec<String>,
     /// Run pending migrations on startup. Safe with many instances: sqlx takes an advisory lock.
@@ -76,6 +80,7 @@ impl Default for ServerConfig {
             log_format: LogFormat::Text,
             request_timeout_secs: 30,
             body_limit_bytes: 10 * 1024 * 1024,
+            json_body_limit_bytes: 64 * 1024,
             cors_origins: Vec::new(),
             migrate_on_start: true,
             trusted_proxies: Vec::new(),
@@ -246,6 +251,9 @@ pub struct RateLimitConfig {
     /// Placing orders. Each order holds stock, so this stops a script from
     /// tying up a product's whole stock with orders it never pays for.
     pub orders: Quota,
+    /// Quoting a basket. Anyone can, and packing a basket into parcels is CPU
+    /// work, so it's kept well under the global budget.
+    pub quotes: Quota,
 }
 
 impl Default for RateLimitConfig {
@@ -263,6 +271,10 @@ impl Default for RateLimitConfig {
             orders: Quota {
                 per_minute: 10,
                 burst: 5,
+            },
+            quotes: Quota {
+                per_minute: 60,
+                burst: 20,
             },
         }
     }
@@ -333,6 +345,10 @@ pub struct CheckoutConfig {
     pub payment_window_minutes: i64,
     pub max_lines: usize,
     pub max_quantity: i32,
+    /// How many orders awaiting payment one client (an IP address, or an IPv6
+    /// /64) may hold at once, so nobody can tie up stock with orders they never
+    /// pay for. Staff placing orders aren't counted.
+    pub max_unpaid_per_client: i64,
 }
 
 impl Default for CheckoutConfig {
@@ -341,6 +357,7 @@ impl Default for CheckoutConfig {
             payment_window_minutes: 24 * 60,
             max_lines: 100,
             max_quantity: 999,
+            max_unpaid_per_client: 3,
         }
     }
 }
@@ -370,26 +387,40 @@ impl Default for TaxConfig {
     }
 }
 
-/// Which shipping adapters offer rates at checkout. Their options are merged.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// What the server can ship with. Which methods checkout actually offers is
+/// a shipping setting admins switch (`/v1/admin/shipping/settings`).
+/// Not `Debug`: `easyparcel` holds secrets.
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ShippingConfig {
-    pub adapters: Vec<ShippingAdapterKind>,
+    /// Makes EasyParcel available for admins to switch on.
+    pub easyparcel: Option<EasyParcelConfig>,
+    /// No longer used: methods are switched in the admin. Read only so startup
+    /// can say so.
+    #[serde(skip_serializing)]
+    pub adapters: Option<Vec<String>>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum ShippingAdapterKind {
-    /// Zones and rates managed through the admin API.
-    FlatRate,
+/// An app registered in EasyParcel's Developer Hub. Which EasyParcel account
+/// (sandbox or live) it acts for is chosen when an admin connects it.
+#[derive(Clone, Deserialize, Serialize)]
+pub struct EasyParcelConfig {
+    pub client_id: String,
+    pub client_secret: String,
+    /// 32 random bytes, base64: encrypts the EasyParcel tokens kept in the
+    /// database, so a database leak alone doesn't hand out wallet access.
+    /// Generate one with `openssl rand -base64 32`.
+    pub token_key: String,
+    /// How long checkout waits for live prices before showing the other options without them.
+    #[serde(default = "default_easyparcel_timeout")]
+    pub quote_timeout_secs: u64,
+    /// Overrides EasyParcel's address; only for tests.
+    #[serde(default)]
+    pub api_base: Option<String>,
 }
 
-impl Default for ShippingConfig {
-    fn default() -> Self {
-        Self {
-            adapters: vec![ShippingAdapterKind::FlatRate],
-        }
-    }
+fn default_easyparcel_timeout() -> u64 {
+    5
 }
 
 /// How shoppers pay online, picked with `adapter`. Not `Debug`: holds secrets.

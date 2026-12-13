@@ -1,0 +1,127 @@
+{
+ "status_code": 200,
+ "request_id": "1791953042436.52d7473f-d198-4c74-aa90-0add1ed27d5c",
+ "message": "1 request success, 0 request error.",
+ "data": [
+  {
+   "order_details": {
+    "order_number": "EI-2610-VF9YP",
+    "account_id": 1
+   },
+   "pricing_breakdown": {
+    "currency_code": "MYR",
+    "total_order_amount": "6.04",
+    "total_paid_amount": "6.04",
+    "total_tax_amount": "0.34",
+    "coupon_redeemed": "0.00",
+    "coupon_codes": [],
+    "coupon_auto_applied": true
+   },
+   "shipments": [
+    {
+     "status": "success",
+     "shipment_number": "ES-2610-KAKWV",
+     "courier_service": null,
+     "courier": "J&T Express (Malaysia) Sdn. Bhd.",
+     "courier_logo": "https://s3-ap-southeast-1.amazonaws.com/easyparcel-static/Public/source/general/img/couriers/J&T_Express.jpg",
+     "awb_number": "EPSAMPLE17919530427797680350",
+     "awb_url": "https://app.easyparcel.com/portal/v2/public/label/ES-2610-KAKWV/7419572?format=A4",
+     "awb_urls_by_format": {
+      "A4": "https://app.easyparcel.com/portal/v2/public/label/ES-2610-KAKWV/7419572?format=A4",
+      "A5": "",
+      "A6": "https://app.easyparcel.com/portal/v2/public/label/ES-2610-KAKWV/7419572?format=A6"
+     },
+     "tracking_url": "https://app.easyparcel.com/tools/easytrack/details?courier=J%26T_Express&awb=EPSAMPLE17919530427797680350",
+     "weight": 1,
+     "height": 10,
+     "length": 20,
+     "width": 15,
+     "pricing_breakdown": {
+      "currency_code": "MYR",
+      "total_paid_amount": "6.04",
+      "shipment_price": "5.70",
+      "shipment_tax_amount": "0.34",
+      "total_features_price": "0.00",
+      "total_features_tax_amount": "0.00",
+      "byoc_charges": "0.00",
+      "byoc_charges_tax": "0.00",
+      "coupon_redeemed": "0.00"
+     },
+     "sender": {
+      "point_code": null,
+      "name": "Flootshop",
+      "phone_number_country_code": "60",
+      "phone_number": "82123456",
+      "alternate_phone_number": null,
+      "alternate_phone_number_country_code": null,
+      "email": null,
+      "company_name": null,
+      "address1": "1 Jalan Padungan",
+      "address2": "",
+      "city": "Kuching",
+      "subdivision_code": "MY-13",
+      "postcode": "93000",
+      "country_code": "MY"
+     },
+     "receiver": {
+      "point_code": null,
+      "name": "Siti Aminah",
+      "phone_number": "123456789",
+      "phone_number_country_code": "60",
+      "alternate_phone_number": null,
+      "alternate_phone_number_country_code": null,
+      "email": null,
+      "company_name": null,
+      "address1": "2 Jalan Song",
+      "address2": "",
+      "city": "Kuching",
+      "subdivision_code": "MY-13",
+      "postcode": "93350",
+      "country_code": "MY"
+     },
+     "shipment_items": [
+      {
+       "content": "Kemeja Batik Lelaki (XL)",
+       "weight": 1,
+       "height": 10,
+       "length": 20,
+       "width": 15,
+       "currency_code": "MYR",
+       "value": 169,
+       "quantity": 1
+      }
+     ],
+     "features": {
+      "cod": null,
+      "insurance_purchase": [
+       {
+        "service_name": "Insure Plus",
+        "insurance_cover_notice": "for loss or damage",
+        "currency_code": "MYR",
+        "charge_amount": "0.00",
+        "total_amount": "0.00",
+        "tax_amount": "0.00"
+       },
+       {
+        "service_name": "Basic Coverage",
+        "insurance_cover_notice": "for loss or damage",
+        "currency_code": "MYR",
+        "charge_amount": "0.00",
+        "total_amount": "0.00",
+        "tax_amount": "0.00"
+       }
+      ],
+      "privacy_masking": null,
+      "shipment_tracking_whatsapp": null,
+      "shipment_tracking_sms": null,
+      "shipment_tracking_email": null,
+      "shipment_awb_branding": null,
+      "shipment_easytrack_branding": null,
+      "ddp_charges": null
+     },
+     "reference": "gnk-test-1"
+    }
+   ]
+  }
+ ]
+}

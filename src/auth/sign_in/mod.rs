@@ -192,21 +192,18 @@ pub fn callback_url(public_url: &str, id: &str) -> String {
     format!("{}/v1/auth/sign-in/{id}/callback", public_url.trim_end_matches('/'))
 }
 
-/// Checks `return_to` is on one of our own sites, so the sign-in can't be used
-/// to bounce people (and their one-time code) to someone else's.
-fn check_return_to(return_to: &str, allowed_origins: &[String]) -> Result<Url, SignInError> {
-    let url = Url::parse(return_to).map_err(|_| SignInError::BadReturnTo)?;
+/// Checks `return_to` is on one of our own sites (`server.cors_origins`), so a
+/// redirect flow can't be used to bounce people, and whatever one-time code
+/// they carry, to someone else's. `None` when it isn't.
+pub(crate) fn check_return_to(return_to: &str, allowed_origins: &[String]) -> Option<Url> {
+    let url = Url::parse(return_to).ok()?;
     let origin = url.origin().ascii_serialization();
     let allowed = allowed_origins.iter().any(|o| {
         Url::parse(o)
             .map(|o| o.origin().ascii_serialization() == origin)
             .unwrap_or(false)
     });
-    if allowed && url.origin().is_tuple() {
-        Ok(url)
-    } else {
-        Err(SignInError::BadReturnTo)
-    }
+    (allowed && url.origin().is_tuple()).then_some(url)
 }
 
 fn pkce_challenge(verifier: &str) -> String {
@@ -222,7 +219,7 @@ pub async fn start(
     return_to: &str,
 ) -> Result<String, SignInError> {
     let adapter = adapters.get(provider).ok_or(SignInError::UnknownProvider)?;
-    let return_to = check_return_to(return_to, &config.server.cors_origins)?;
+    let return_to = check_return_to(return_to, &config.server.cors_origins).ok_or(SignInError::BadReturnTo)?;
     let public_url = config
         .server
         .public_url
@@ -452,7 +449,7 @@ mod tests {
             "https://shop.example:443/",
             "http://localhost:4321/signed-in",
         ] {
-            assert!(check_return_to(ok, &ours).is_ok(), "{ok} should be allowed");
+            assert!(check_return_to(ok, &ours).is_some(), "{ok} should be allowed");
         }
         for bad in [
             "https://evil.example/",
@@ -462,7 +459,7 @@ mod tests {
             "/relative",
             "javascript:alert(1)",
         ] {
-            assert!(check_return_to(bad, &ours).is_err(), "{bad} should be refused");
+            assert!(check_return_to(bad, &ours).is_none(), "{bad} should be refused");
         }
     }
 

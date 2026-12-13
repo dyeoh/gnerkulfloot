@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipments SET status = 'cancelled', next_check_at = NULL, updated_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d28cf22a02bbbe3735fb7629c8fa3f4a25dbc6862b85113e0bf24ae1bde2ae5"
+}

@@ -18,6 +18,10 @@ pub enum OrderEmail {
     Placed,
     /// "We've received your payment."
     Paid,
+    /// "Your order is on its way", with the courier and tracking.
+    Shipped,
+    /// "Your order is ready to collect", with where and when.
+    ReadyForPickup,
 }
 
 static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
@@ -26,6 +30,10 @@ static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
         .expect("order_placed.txt is valid");
     env.add_template("order_paid.txt", include_str!("templates/order_paid.txt"))
         .expect("order_paid.txt is valid");
+    env.add_template("order_shipped.txt", include_str!("templates/order_shipped.txt"))
+        .expect("order_shipped.txt is valid");
+    env.add_template("order_ready.txt", include_str!("templates/order_ready.txt"))
+        .expect("order_ready.txt is valid");
     env.add_template("order.html", include_str!("templates/order.html"))
         .expect("order.html is valid");
     env.add_template("verify_email.txt", include_str!("templates/verify_email.txt"))
@@ -95,6 +103,20 @@ pub fn render_order_email(
         total => order.total.to_string(),
         address,
         paid => kind == OrderEmail::Paid,
+        shipped => kind == OrderEmail::Shipped,
+        ready => kind == OrderEmail::ReadyForPickup,
+        pickup => order.shipping.is_pickup(),
+        pickup_name => order.shipping.name.strip_prefix("Pick up at ").unwrap_or(&order.shipping.name),
+        pickup_details => order.shipping.details.clone().unwrap_or_default(),
+        courier => order.shipment.as_ref().map(|s| s.courier.clone()),
+        tracking_number => order.shipment.as_ref().and_then(|s| s.tracking_number.clone()),
+        tracking_url => order.shipment.as_ref().and_then(|s| s.tracking_url.clone()),
+        // Every booked parcel, when it's more than one.
+        parcels => order.parcels.iter().filter_map(|p| p.shipment.as_ref()).map(|s| context! {
+            courier => s.courier,
+            tracking_number => s.tracking_number,
+            tracking_url => s.tracking_url,
+        }).collect::<Vec<_>>(),
         awaiting_payment => order.status == OrderStatus::PendingPayment,
         pay_within => duration_words(payment_window_minutes),
     };
@@ -103,6 +125,11 @@ pub fn render_order_email(
         OrderEmail::Paid => (
             "order_paid.txt",
             format!("Payment received for order #{}", order.number),
+        ),
+        OrderEmail::Shipped => ("order_shipped.txt", format!("Order #{} is on its way", order.number)),
+        OrderEmail::ReadyForPickup => (
+            "order_ready.txt",
+            format!("Order #{} is ready to collect", order.number),
         ),
     };
     Ok(Email {

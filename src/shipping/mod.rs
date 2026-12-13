@@ -6,7 +6,17 @@
 //! re-quoted and its chosen option found again without trusting the client's
 //! price.
 
+pub mod compare;
+pub mod easyparcel;
 mod flat_rate;
+pub mod packagings;
+pub mod packing;
+pub mod parcels;
+pub mod pickup;
+pub mod settings;
+pub mod shipments;
+pub mod subdivisions;
+pub mod suggest;
 pub mod zones;
 
 use std::sync::Arc;
@@ -16,9 +26,12 @@ use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 
+pub use easyparcel::EasyParcel;
 pub use flat_rate::FlatRate;
+pub use pickup::Pickup;
+pub use settings::ShippingMethod;
 
-use crate::{config::ShippingAdapterKind, money::Money};
+use crate::{config::ShippingConfig, money::Money};
 
 /// Where a parcel is going, as much as rate lookup needs.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
@@ -46,14 +59,65 @@ impl Destination {
     }
 }
 
+/// How big something is, in millimetres: an item as sold, a box, a parcel.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord, utoipa::ToSchema)]
+pub struct Size {
+    pub length_mm: i32,
+    pub width_mm: i32,
+    pub height_mm: i32,
+}
+
+impl Size {
+    /// Nothing measures more than this; anything bigger is a typo.
+    pub const MAX_MM: i32 = 3000;
+
+    pub const fn new(length_mm: i32, width_mm: i32, height_mm: i32) -> Self {
+        Size {
+            length_mm,
+            width_mm,
+            height_mm,
+        }
+    }
+
+    /// Checks every side is between 1 mm and [`Self::MAX_MM`].
+    ///
+    /// # Errors
+    /// A sentence saying what's wrong, naming `what`.
+    pub fn validate(&self, what: &str) -> Result<(), String> {
+        if [self.length_mm, self.width_mm, self.height_mm]
+            .iter()
+            .all(|d| (1..=Self::MAX_MM).contains(d))
+        {
+            Ok(())
+        } else {
+            Err(format!("{what} sides must be between 1 and {} mm", Self::MAX_MM))
+        }
+    }
+
+    pub fn volume_mm3(&self) -> i64 {
+        i64::from(self.length_mm) * i64::from(self.width_mm) * i64::from(self.height_mm)
+    }
+
+    /// What couriers charge a parcel this size as, in grams, if it's heavier
+    /// than it actually weighs: L × W × H in cm ÷ 5000, in kg.
+    pub fn volumetric_weight_g(&self) -> i64 {
+        // cm³ / 5000 kg = mm³ / 5_000_000 kg = mm³ / 5_000 g, rounded up.
+        (self.volume_mm3() + 4_999) / 5_000
+    }
+}
+
 /// What an adapter needs to price a shipment.
 #[derive(Clone, Debug)]
 pub struct ShipmentRequest {
     pub currency: Currency,
     pub destination: Destination,
+    /// What the items weigh together, for rates by weight.
     pub weight_g: i64,
     /// Order subtotal, for free-shipping thresholds.
     pub subtotal: Money,
+    /// The ways the items can be packed ([`packing::plans`]). An adapter that
+    /// prices parcels picks one per option and says which in its `parcels`.
+    pub plans: Vec<packing::Plan>,
 }
 
 /// One way to ship an order, with its price.
@@ -64,6 +128,24 @@ pub struct ShippingOption {
     pub adapter: String,
     pub name: String,
     pub price: Money,
+    /// More for the shopper, e.g. where and when to pick up.
+    #[serde(default)]
+    pub details: Option<String>,
+    /// The parcels it's priced for, and what goes in each. Empty for pickup.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parcels: Vec<packing::Parcel>,
+    /// A big order, or one in more parcels than the shop's
+    /// `check_parcels_over`: staff check its parcels before booking, and may
+    /// change them. A storefront can say so.
+    #[serde(default)]
+    pub check_parcels: bool,
+}
+
+impl ShippingOption {
+    /// Whether the shopper collects it, so there's nothing to deliver.
+    pub fn is_pickup(&self) -> bool {
+        self.adapter == "pickup"
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -84,24 +166,51 @@ pub trait ShippingAdapter: Send + Sync {
     async fn quote(&self, req: &ShipmentRequest) -> Result<Vec<ShippingOption>, ShippingError>;
 }
 
-/// Builds the adapters enabled in config.
-pub fn from_config(kinds: &[ShippingAdapterKind], db: &PgPool) -> Vec<Arc<dyn ShippingAdapter>> {
-    kinds
-        .iter()
-        .map(|kind| match kind {
-            ShippingAdapterKind::FlatRate => Arc::new(FlatRate::new(db.clone())) as Arc<dyn ShippingAdapter>,
-        })
-        .collect()
+/// What shipping config sets up.
+pub struct Shipping {
+    /// `None` unless `[shipping.easyparcel]` is configured.
+    pub easyparcel: Option<Arc<EasyParcel>>,
+    /// Every adapter this server can use; checkout asks the ones switched on.
+    pub adapters: Vec<Arc<dyn ShippingAdapter>>,
 }
 
-/// Asks every adapter for options and merges them, cheapest first.
+/// Builds every adapter this server can use: flat rates and pickup always,
+/// EasyParcel when its section is configured. Which of them checkout asks is the
+/// `methods` shipping setting.
+///
+/// # Errors
+/// Fails if EasyParcel's `token_key` is bad.
+pub fn from_config(cfg: &ShippingConfig, db: &PgPool, public_url: Option<&str>) -> anyhow::Result<Shipping> {
+    let easyparcel = cfg
+        .easyparcel
+        .clone()
+        .map(|c| EasyParcel::new(db.clone(), c, public_url).map(Arc::new))
+        .transpose()?;
+    let mut adapters: Vec<Arc<dyn ShippingAdapter>> =
+        vec![Arc::new(FlatRate::new(db.clone())), Arc::new(Pickup::new(db.clone()))];
+    if let Some(ep) = &easyparcel {
+        adapters.push(ep.clone());
+    }
+    Ok(Shipping { easyparcel, adapters })
+}
+
+/// Asks the adapters for the switched-on `methods` and merges their options,
+/// cheapest first. A delivery whose adapter doesn't price parcels (flat rates)
+/// goes in the packing most likely cheapest.
 pub async fn quote_all(
     adapters: &[Arc<dyn ShippingAdapter>],
+    methods: &[ShippingMethod],
     req: &ShipmentRequest,
 ) -> Result<Vec<ShippingOption>, ShippingError> {
     let mut options = Vec::new();
-    for adapter in adapters {
+    for adapter in adapters.iter().filter(|a| methods.iter().any(|m| m.id() == a.id())) {
         options.extend(adapter.quote(req).await?);
+    }
+    let guess = packing::best_guess(&req.plans)
+        .map(|p| p.parcels.clone())
+        .unwrap_or_default();
+    for o in options.iter_mut().filter(|o| !o.is_pickup() && o.parcels.is_empty()) {
+        o.parcels.clone_from(&guess);
     }
     options.sort_by(|a, b| a.price.amount.cmp(&b.price.amount).then_with(|| a.name.cmp(&b.name)));
     Ok(options)
@@ -110,6 +219,15 @@ pub async fn quote_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn volumetric_weight_is_cubic_cm_over_5000() {
+        assert_eq!(Size::new(300, 200, 150).volumetric_weight_g(), 1800);
+        assert_eq!(Size::new(1, 1, 1).volumetric_weight_g(), 1, "rounded up");
+        assert!(Size::new(1, 1, 1).validate("box").is_ok());
+        assert!(Size::new(0, 1, 1).validate("box").is_err());
+        assert!(Size::new(1, 1, Size::MAX_MM + 1).validate("box").is_err());
+    }
 
     #[test]
     fn destinations_normalize() {

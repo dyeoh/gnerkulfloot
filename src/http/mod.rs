@@ -32,6 +32,7 @@ mod auth;
 mod catalog;
 mod checkout;
 pub mod docs;
+mod easyparcel;
 mod health;
 mod payments;
 mod setup;
@@ -58,10 +59,13 @@ fn api_routes(state: &AppState) -> OpenApiRouter<AppState> {
     let credentials = OpenApiRouter::new()
         .merge(auth::credential_routes())
         .merge(setup::credential_routes())
-        .merge(sign_in::credential_routes());
+        .merge(sign_in::credential_routes())
+        .merge(easyparcel::credential_routes());
     let credentials = with_limit(credentials, state, "auth", rl.auth);
     // Placing an order holds stock, so it gets its own budget.
     let ordering = with_limit(checkout::order_routes(), state, "orders", rl.orders);
+    // Quoting packs the basket, which is CPU work.
+    let quoting = with_limit(checkout::quote_routes(), state, "quotes", rl.quotes);
 
     let v1 = OpenApiRouter::new()
         .merge(auth::routes())
@@ -72,8 +76,10 @@ fn api_routes(state: &AppState) -> OpenApiRouter<AppState> {
         .merge(catalog::routes())
         .merge(checkout::routes())
         .merge(ordering)
+        .merge(quoting)
         .merge(setup::routes())
         .merge(sign_in::routes())
+        .merge(easyparcel::routes())
         .merge(credentials);
     let v1 = with_limit(v1, state, "global", rl.global);
 

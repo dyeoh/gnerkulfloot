@@ -15,7 +15,8 @@ use axum::{
 use gnerkulfloot::{
     app,
     config::{
-        AuthConfig, Config, DatabaseConfig, RateLimitConfig, ServerConfig, SetupConfig, ShopConfig, StorageConfig,
+        AuthConfig, CheckoutConfig, Config, DatabaseConfig, RateLimitConfig, ServerConfig, SetupConfig, ShopConfig,
+        StorageConfig,
     },
     state::AppState,
 };
@@ -42,12 +43,16 @@ pub fn config() -> Config {
             enabled: false,
             ..Default::default()
         },
-        // A fresh media directory per test, so tests never see each other's files.
-        checkout: Default::default(),
+        // Every test request comes from one mocked address.
+        checkout: CheckoutConfig {
+            max_unpaid_per_client: 1000,
+            ..Default::default()
+        },
         tax: Default::default(),
         shipping: Default::default(),
         payments: Default::default(),
         mail: Default::default(),
+        // A fresh media directory per test, so tests never see each other's files.
         storage: StorageConfig::Local {
             path: std::env::temp_dir().join(format!("gnk-test-media-{}", uuid::Uuid::new_v4())),
             public_base_url: "/media".into(),

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO easyparcel_account (access_token, access_expires_at, refresh_token, refresh_expires_at, connected_by)\n             VALUES ($1, $2, $3, $4, $5)\n             ON CONFLICT (singleton) DO UPDATE SET\n               access_token = EXCLUDED.access_token, access_expires_at = EXCLUDED.access_expires_at,\n               refresh_token = EXCLUDED.refresh_token, refresh_expires_at = EXCLUDED.refresh_expires_at,\n               connected_by = EXCLUDED.connected_by, connected_at = now(), refreshed_at = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Timestamptz",
+        "Bytea",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7bef2ccfe506db99385e78e969c7888fdc902c217ed89a40407ff2aafc2a1c06"
+}

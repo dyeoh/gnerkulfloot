@@ -244,6 +244,94 @@ async fn stock_only_moves_by_relative_adjustments(db: PgPool) {
     assert_eq!(level, 0);
 }
 
+#[sqlx::test]
+async fn products_say_how_they_ship_and_variants_how_big_they_are(db: PgPool) {
+    let app = common::router(db.clone(), common::config());
+    let admin = admin_token(&app, &db).await;
+
+    let (pid, sku) = product(&app, &admin, "Enamel Mug", 380, 5).await;
+    let p = send(&app, "GET", &format!("/v1/admin/products/{pid}"), Some(&admin), None).await;
+    assert_eq!(p.json["packing"], "satchel", "the default");
+    assert_eq!(p.json["skus"][0]["size"], Value::Null, "not measured yet");
+
+    let p = send(
+        &app,
+        "PATCH",
+        &format!("/v1/admin/products/{pid}"),
+        Some(&admin),
+        Some(json!({"packing": "requires_box"})),
+    )
+    .await;
+    assert_eq!(p.status, StatusCode::OK, "{:?}", p.json);
+    assert_eq!(p.json["packing"], "requires_box");
+
+    let size = json!({"length_mm": 110, "width_mm": 80, "height_mm": 80});
+    let s = send(
+        &app,
+        "PATCH",
+        &format!("/v1/admin/skus/{sku}"),
+        Some(&admin),
+        Some(json!({"size": size})),
+    )
+    .await;
+    assert_eq!(s.status, StatusCode::OK, "{:?}", s.json);
+    assert_eq!(s.json["size"], size);
+
+    // Leaving it out keeps it; null clears it.
+    let s = send(
+        &app,
+        "PATCH",
+        &format!("/v1/admin/skus/{sku}"),
+        Some(&admin),
+        Some(json!({"weight_g": 150})),
+    )
+    .await;
+    assert_eq!(s.json["size"], size);
+    let s = send(
+        &app,
+        "PATCH",
+        &format!("/v1/admin/skus/{sku}"),
+        Some(&admin),
+        Some(json!({"size": null})),
+    )
+    .await;
+    assert_eq!(s.json["size"], Value::Null);
+
+    for bad in [
+        json!({"length_mm": 0, "width_mm": 80, "height_mm": 80}),
+        json!({"length_mm": 110, "width_mm": 80, "height_mm": 3001}),
+    ] {
+        let s = send(
+            &app,
+            "PATCH",
+            &format!("/v1/admin/skus/{sku}"),
+            Some(&admin),
+            Some(json!({"size": bad})),
+        )
+        .await;
+        assert_eq!(s.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let s = send(
+        &app,
+        "POST",
+        &format!("/v1/admin/products/{pid}/skus"),
+        Some(&admin),
+        Some(json!({"code": "MUG-BIG", "size": {"length_mm": 120, "width_mm": 90, "height_mm": 95}})),
+    )
+    .await;
+    assert_eq!(s.status, StatusCode::CREATED, "{:?}", s.json);
+    assert_eq!(s.json["size"]["height_mm"], 95);
+    let p = send(
+        &app,
+        "PATCH",
+        &format!("/v1/admin/products/{pid}"),
+        Some(&admin),
+        Some(json!({"packing": "in_a_bag"})),
+    )
+    .await;
+    assert!(p.status.is_client_error());
+}
+
 fn png(w: u32, h: u32) -> Vec<u8> {
     let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb([180, 20, 60])));
     let mut out = std::io::Cursor::new(Vec::new());
@@ -508,4 +596,45 @@ async fn phone_sized_photos_upload_up_to_the_configured_limit(db: PgPool) {
     let too_big = vec![0u8; 11 * 1024 * 1024];
     let res = send_bytes(&app, &upload, &admin, "image/png", too_big).await;
     assert_eq!(res.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[sqlx::test]
+async fn only_images_may_be_big(db: PgPool) {
+    let app = common::router(db.clone(), common::config());
+    let admin = admin_token(&app, &db).await;
+    let (pid, _) = product(&app, &admin, "Tudung Bawal", 3500, 1).await;
+
+    // JSON is limited to 64 KiB…
+    let big = send(
+        &app,
+        "PATCH",
+        &format!("/v1/admin/products/{pid}"),
+        Some(&admin),
+        Some(json!({"description": "x".repeat(70 * 1024)})),
+    )
+    .await;
+    assert_eq!(big.status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    // …but a photo a few hundred KiB big still uploads.
+    let mut seed = 7u32;
+    let noisy = image::RgbImage::from_fn(600, 600, |_, _| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        let [a, b, c, _] = seed.to_le_bytes();
+        image::Rgb([a, b, c])
+    });
+    let mut photo = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(noisy)
+        .write_to(&mut photo, image::ImageFormat::Png)
+        .unwrap();
+    let photo = photo.into_inner();
+    assert!(photo.len() > 512 * 1024, "{} bytes", photo.len());
+    let res = send_bytes(
+        &app,
+        &format!("/v1/admin/products/{pid}/images"),
+        &admin,
+        "image/png",
+        photo,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
 }

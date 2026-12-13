@@ -51,7 +51,12 @@ holds no matter how many app instances are running. With multiple lines in an
 order, we update SKUs in ascending id order so two orders can't deadlock each
 other.
 
-An order waiting for payment holds its stock until `expires_at`. A background job
+An order waiting for payment holds its stock until `expires_at`. So that
+nobody can hold a product's stock with orders they never pay for, a variant
+can cap how many one order takes (`max_per_order`), and one client may only
+have `checkout.max_unpaid_per_client` unpaid orders at once. Clients are told
+apart by `orders.client_hash`, a SHA-256 of their rate-limit bucket: never
+store the address itself. A background job
 releases expired reservations. A payment that confirms *after* expiry is flagged
 for an admin to review, never silently accepted.
 
@@ -68,7 +73,7 @@ in structure.
 | Concern              | Trait                 | Adapters                                   |
 |----------------------|-----------------------|--------------------------------------------|
 | Payments             | `PaymentAdapter`      | `Hitpay` (more gateways, or TnG direct, later) |
-| Shipping             | `ShippingAdapter`     | `FlatRate`, `EasyParcel`                   |
+| Shipping             | `ShippingAdapter`     | `FlatRate`, `EasyParcel`, `Pickup` (collected from the shop) |
 | Mail                 | `MailAdapter`         | `Smtp`, `Log` (dev/tests)                  |
 | Sign-in              | `SignInAdapter`       | `Oidc` (any OpenID Connect issuer; Apple is `Oidc` with a signed client secret), `Github` |
 
@@ -82,8 +87,11 @@ Two deliberate exceptions:
   `MemoryRateLimiter`/`RedisRateLimiter` and `RedisLock`/`PgAdvisoryLock`.
 
 Config picks the adapter with an `adapter` key, e.g. `[storage] adapter = "s3"`.
-Where several adapters can be active at once (shipping: checkout merges their
-options), the key is a list: `[shipping] adapters = ["flat_rate", "easyparcel"]`.
+Shipping is the exception, because several adapters are active at once
+(checkout merges their options) and the shop owner chooses which: config only
+makes an adapter available (e.g. `[shipping.easyparcel]` with its credentials),
+and the `methods` shipping setting, switched in the admin, says which ones
+checkout asks.
 **To add an adapter:**
 
 1. write a struct implementing the trait, in its own file next to the trait;
@@ -143,6 +151,57 @@ provider's verdict is idempotent: a payment leaves `pending` only once.
 phone notifications, or screen-scraping apps are all off the table. They break
 silently when the wording changes, and they're easy to spoof. A payment is
 confirmed by a person or by an authenticated API, nothing else.
+
+### Shipping bookings and tracking
+Booking a parcel with EasyParcel charges the shop's wallet, so it follows the
+same rules as payments:
+
+- **Only when staff ask**, never as a job. A `booking` row is written for each
+  parcel before the carrier is called, and a partial unique index allows one
+  live shipment per parcel, so a double click or two people at once can't pay
+  twice. An order is sent once every one of its parcels is booked.
+- **A lost answer is resolved by asking**, never by booking again: the row stays
+  `booking` until the sweep finds the shipment at the carrier (by the
+  shipment id sent as its reference) or gives up after half an hour.
+- **Webhooks are hints.** EasyParcel doesn't sign them, so one only brings the
+  shipment's next check forward; tracking is recorded from the carrier's API.
+
+### Packing orders into parcels
+Couriers charge each parcel by the greater of its weight and its volumetric
+weight (L × W × H in cm ÷ 5000), plus a fee per parcel. So the cheapest way to
+send an order isn't always one parcel, or the smallest box.
+
+- Each product says how it travels (`packing`: `satchel`, `pre_boxed`,
+  `requires_box`); each variant how big it is as sold. Staff keep a list of
+  the flyers and boxes the shop has (`packagings`).
+- `shipping::packing` is pure: items and packagings in, a few candidate
+  **plans** out (flyers and boxes kept apart, flyers taking what they can,
+  everything in boxes…). Every plan puts every item in exactly one parcel. We
+  don't guess which is cheapest: the carrier's prices decide. EasyParcel
+  prices every distinct parcel in one request and offers each service at its
+  cheapest plan. Adapters that don't price parcels get `best_guess`.
+- The chosen option's parcels become the order's (`order_parcels`), and each
+  parcel is booked on its own. Packing is CPU work, so checkout runs it in
+  `spawn_blocking`, at most one quote per core at a time (`PACKING` in
+  `checkout::quote`): anyone can ask for a quote. The 3D packer's time grows
+  steeply with the number of items, so past `GROUP_OVER` units each SKU is
+  stacked in a grid into full containers first (`fill_many`), and only the
+  stragglers go through the packer, `PACK_BATCH` at a time and trying one
+  order. `no_basket_is_slow_to_pack` guards the worst case; keep it passing. Never invent a parcel the shop
+  doesn't have: every parcel is a real flyer or box, or an item in its own.
+- Containers never exceed the shop's `max_parcel_weight_g`: couriers refuse
+  heavier parcels.
+- Fragile items are measured bare and packed with `wrap_allowance_mm` on every
+  side (`packing::wrap`). Anything that builds items to pack (checkout,
+  `suggest-boxes`) wraps them first, so they agree on what fits.
+- A flyer is tried at a few thicknesses, as a box that loses that much off its
+  length and width, and it's measured by what's in it. A box is measured from
+  outside.
+- `shipping::packing::fit` is the only code that knows the `binpack-3d`
+  crate. That crate drops an item that doesn't fit the way it's handed in
+  before trying to turn it, so `fit` turns each item to match the container
+  first. Keep packing deterministic: the same basket must give the same plans
+  at quote time and when the order is placed.
 
 ### Tax
 Tax is resolved in order:

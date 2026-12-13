@@ -294,6 +294,33 @@ async fn login_endpoint_is_rate_limited_per_ip(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn quotes_have_their_own_budget(db: PgPool) {
+    let mut config = common::config();
+    config.rate_limit.enabled = true;
+    config.rate_limit.quotes = Quota {
+        per_minute: 5,
+        burst: 2,
+    };
+    let app = common::router(db, config);
+    let basket = json!({"currency": "MYR", "lines": []});
+    for _ in 0..2 {
+        assert_ne!(
+            send(&app, "POST", "/v1/checkout/quote", None, Some(basket.clone()))
+                .await
+                .status,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+    let limited = send(&app, "POST", "/v1/checkout/quote", None, Some(basket)).await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+    // The rest of the shop isn't held up.
+    assert_eq!(
+        send(&app, "GET", "/v1/products", None, None).await.status,
+        StatusCode::OK
+    );
+}
+
+#[sqlx::test]
 async fn polling_setup_status_does_not_use_login_budget(db: PgPool) {
     let mut config = common::config();
     config.rate_limit.enabled = true;

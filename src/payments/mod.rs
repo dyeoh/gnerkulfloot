@@ -440,7 +440,7 @@ async fn settle(conn: &mut PgConnection, order_id: Uuid, via: &str) -> Result<()
                 Err(e) => return Err(e.into()),
             }
         }
-        OrderStatus::Paid | OrderStatus::Fulfilled => {
+        OrderStatus::Paid | OrderStatus::ReadyForPickup | OrderStatus::Fulfilled => {
             flag(conn, order_id, "paid more than once: refund the extra payment").await?;
             return Ok(());
         }
@@ -476,7 +476,10 @@ pub async fn mark_paid_manually(db: &PgPool, order_id: Uuid) -> Result<(), PayEr
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(PayError::Checkout(CheckoutError::NotFound))?;
-    if matches!(status, OrderStatus::Paid | OrderStatus::Fulfilled) {
+    if matches!(
+        status,
+        OrderStatus::Paid | OrderStatus::ReadyForPickup | OrderStatus::Fulfilled
+    ) {
         return Err(PayError::NotPayable("this order is already paid".into()));
     }
     settle(&mut tx, order_id, "manual").await?;

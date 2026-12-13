@@ -1,0 +1,176 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT methods, origin_name, origin_phone, origin_address_1, origin_address_2, origin_city, origin_postcode,\n                  origin_subdivision, origin_country,\n                  service_method AS \"service_method: ServiceMethod\", max_options, couriers,\n                  markup_bp, markup_fixed_amount, round_up_to_amount, markup_currency,\n                  pickup_name, pickup_address_1, pickup_address_2, pickup_city, pickup_state, pickup_postcode,\n                  pickup_country, pickup_hours, max_parcel_weight_g, check_parcels_over, wrap_allowance_mm\n           FROM shipping_settings",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "methods",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 1,
+        "name": "origin_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "origin_phone",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "origin_address_1",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "origin_address_2",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "origin_city",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "origin_postcode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "origin_subdivision",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "origin_country",
+        "type_info": "Bpchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "service_method: ServiceMethod",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "max_options",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 11,
+        "name": "couriers",
+        "type_info": "TextArray"
+      },
+      {
+        "ordinal": 12,
+        "name": "markup_bp",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 13,
+        "name": "markup_fixed_amount",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 14,
+        "name": "round_up_to_amount",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 15,
+        "name": "markup_currency",
+        "type_info": "Bpchar"
+      },
+      {
+        "ordinal": 16,
+        "name": "pickup_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 17,
+        "name": "pickup_address_1",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 18,
+        "name": "pickup_address_2",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 19,
+        "name": "pickup_city",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 20,
+        "name": "pickup_state",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 21,
+        "name": "pickup_postcode",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 22,
+        "name": "pickup_country",
+        "type_info": "Bpchar"
+      },
+      {
+        "ordinal": 23,
+        "name": "pickup_hours",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 24,
+        "name": "max_parcel_weight_g",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 25,
+        "name": "check_parcels_over",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 26,
+        "name": "wrap_allowance_mm",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0c6506a01bafdc2fb3e0af533bf3fe340b57d31ef6d1cc3f3e7b4ab8e03a51b0"
+}

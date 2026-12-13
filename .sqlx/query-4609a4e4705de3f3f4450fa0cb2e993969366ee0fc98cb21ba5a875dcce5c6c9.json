@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipments SET next_check_at = now() + interval '30 minutes'\n             WHERE id IN (\n                 SELECT id FROM shipments\n                 WHERE adapter = 'easyparcel' AND status = 'booked' AND next_check_at <= now()\n                 ORDER BY next_check_at LIMIT $1\n                 FOR UPDATE SKIP LOCKED\n             )\n             RETURNING id, order_id, shipment_number, awb_number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "order_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "shipment_number",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "awb_number",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "4609a4e4705de3f3f4450fa0cb2e993969366ee0fc98cb21ba5a875dcce5c6c9"
+}

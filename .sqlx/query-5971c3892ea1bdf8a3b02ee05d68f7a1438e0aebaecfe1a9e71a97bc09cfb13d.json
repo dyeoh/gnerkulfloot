@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipping_settings SET\n           origin_name = $1, origin_phone = $2, origin_address_1 = $3, origin_address_2 = $4, origin_city = $5,\n           origin_postcode = $6, origin_subdivision = $7, origin_country = $8,\n           service_method = $9, max_options = $10, couriers = $11, markup_bp = $12, markup_fixed_amount = $13,\n           round_up_to_amount = $14, markup_currency = $15, methods = $16,\n           pickup_name = $17, pickup_address_1 = $18, pickup_address_2 = $19, pickup_city = $20,\n           pickup_state = $21, pickup_postcode = $22, pickup_country = $23, pickup_hours = $24,\n           max_parcel_weight_g = $25, check_parcels_over = $26, wrap_allowance_mm = $27, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bpchar",
+        "Text",
+        "Int4",
+        "TextArray",
+        "Int4",
+        "Int8",
+        "Int8",
+        "Bpchar",
+        "TextArray",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bpchar",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5971c3892ea1bdf8a3b02ee05d68f7a1438e0aebaecfe1a9e71a97bc09cfb13d"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, shipment_number AS \"shipment_number!\" FROM shipments\n               WHERE order_id = $1 AND status = 'booked' AND shipment_number IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "shipment_number!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "317e66aa9f55cc03eb0a66ba2ca6d6a76628147d76c92f8bc8524fb37605cc2a"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipments SET next_check_at = now()\n             WHERE adapter = 'easyparcel' AND status = 'booked' AND next_check_at IS NOT NULL\n               AND (shipment_number = $1 OR awb_number = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1842b594f5d91d9a72a0fe4da46cf470854ed8c10723b5e428079a72cc63720"
+}

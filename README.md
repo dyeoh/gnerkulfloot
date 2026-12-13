@@ -88,6 +88,7 @@ Every key is listed there with a comment. The ones you're most likely to change:
 | `server.migrate_on_start` | `true` | Turn off if you'd rather run `gnerkulfloot migrate` yourself during deploys. |
 | `server.trusted_proxies` | `[]` | CIDRs of your load balancer/reverse proxy. **Set this when running behind one**, or every visitor looks like the proxy and shares one rate limit. |
 | `server.public_url` | *(unset)* | Where browsers reach this API, e.g. `https://api.example.com`. Needed for [sign-in with Google/Apple/GitHub](#sign-in-with-google-apple-or-github). |
+| `server.body_limit_bytes`, `server.json_body_limit_bytes` | 10 MiB, 64 KiB | The biggest image upload, and the biggest of any other request body. Bigger requests get 413. |
 | `server.api_docs` | `true` | Serve the OpenAPI spec at `/openapi.json` and an interactive API reference at `/docs`. |
 | `rate_limit.global`, `rate_limit.auth` | 300/min, 10/min | Requests allowed per client IP. `auth` covers login, register, setup, starting a sign-in and confirming or resending an email link. |
 | `auth.max_failed_logins`, `auth.lockout_minutes` | 5, 15 | Wrong passwords in a row before an account is locked, and for how long. |
@@ -96,7 +97,9 @@ Every key is listed there with a comment. The ones you're most likely to change:
 | `auth.verify_email_url` | *(unset)* | Your storefront's page for confirming an email, with `{token}` in it, e.g. `https://shop.example.com/account/verify/?token={token}`. See [Confirming emails](#confirming-emails). |
 | `auth.verify_email_ttl_hours` | 24 | How long a confirmation link works. |
 | `rate_limit.orders` | 10/min | Orders one IP can place. Each order holds stock, so this stops a script tying it all up. |
-| `checkout.payment_window_minutes` | 1440 | How long an unpaid order holds its stock (24 h). With online payments confirming automatically, 30–60 is plenty; keep it long if staff confirm payments by hand. |
+| `rate_limit.quotes` | 60/min, burst 20 | Basket quotes one IP can ask for. Packing a basket into parcels takes CPU, and anyone can ask. |
+| `checkout.payment_window_minutes` | 1440 | How long an unpaid order holds its stock (24 h). With online payments confirming automatically, 30–60 is plenty; keep it long if staff confirm payments by hand. Shorter is also harder to abuse: an order nobody pays for holds stock this long. |
+| `checkout.max_unpaid_per_client` | 3 | Orders awaiting payment one client (an IP address, or an IPv6 /64) may hold at once, so nobody can tie up stock with orders they never pay for. Only a hash of the address is kept. Staff placing orders aren't counted. |
 | `tax.prices_include_tax` | `false` | `true` if your prices already include tax (tax is then shown as "included", not added). |
 | `tax.default_rate_bp`, `tax.default_name` | 0, `Tax` | Tax when no tax rule matches the address, in hundredths of a percent (6% = 600). |
 
@@ -110,8 +113,7 @@ Each external service is picked with an `adapter` key in its section.
 |---------|----------|--------|
 | `[storage]` | `local`, `s3` (AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO, SeaweedFS…) | ✅ |
 | `[payments]` | `hitpay` (see [Payments](#payments)), or `none` (staff mark orders paid) | ✅ |
-| `[shipping]` | `adapters = ["flat_rate"]`: rates you manage yourself (see [Checkout](#checkout-and-orders)) | ✅ |
-| `[shipping]` | `easyparcel` | planned |
+| shipping | Flat rates you manage yourself (always available) and `[shipping.easyparcel]`: live courier prices, booking with labels, and tracking (see [EasyParcel](#easyparcel)). Admins switch which ones checkout offers ([Shipping methods](#shipping-methods)). | ✅ |
 | `[auth.sign_in_with.<id>]` | `oidc` (Google, Microsoft, Keycloak…), `apple`, `github` (see [Sign in with…](#sign-in-with-google-apple-or-github)) | ✅ |
 | `[mail.transactional]` | `smtp` (Google Workspace, SES, Brevo…, see [Email](#email)), `log` (development) | ✅ |
 | `[mail.marketing]` | `smtp` | planned |
@@ -410,9 +412,20 @@ All commands accept `--config FILE`.
 ## Catalog
 
 A **product** (e.g. "Baju Kurung Moden") has one or more **variants** (SKUs, e.g.
-"Red / M"). A SKU has its own code, stock level, weight, and a price in each
-currency you sell in. Products can be in any number of **categories**, which
-can be nested.
+"Red / M"). A SKU has its own code, stock level, weight, size, and a price in
+each currency you sell in. Products can be in any number of **categories**,
+which can be nested.
+
+For shipping, each product says how it travels (`packing`), and each variant
+how big it is as sold (`size`, in millimetres, in its own box if it has one):
+
+| `packing` | Means |
+|---|---|
+| `satchel` (default) | fine in a plastic flyer: soft goods, or a small sturdy box |
+| `pre_boxed` | comes in a box that can be labelled and sent as it is; it may still share a flyer or box when that's cheaper |
+| `requires_box` | fragile or loose: always goes inside one of the shop's boxes |
+
+A variant without a `size` is packed as if it took no room, so measure them.
 
 ### For shoppers
 
@@ -435,10 +448,10 @@ can be nested.
 | Endpoint | What |
 |---|---|
 | `GET /v1/admin/products` | all products including drafts. Query: `status`, `q` (name, slug or SKU code), `page`, `per_page` |
-| `POST /v1/admin/products` | create: `{"name", "slug"?, "description"?, "status"?, "attributes"?, "category_ids"?}` |
+| `POST /v1/admin/products` | create: `{"name", "slug"?, "description"?, "status"?, "packing"?, "attributes"?, "category_ids"?}` |
 | `GET` / `PATCH /v1/admin/products/{id}` | view everything about a product / change any of the fields above |
-| `POST /v1/admin/products/{id}/skus` | add a variant: `{"code", "name"?, "options"?, "stock_available"?, "weight_g"?, "prices": [{"currency", "amount", "compare_at_amount"?}]}` |
-| `GET` / `PATCH /v1/admin/skus/{id}` | view / change a variant. Sending `prices` replaces all its prices |
+| `POST /v1/admin/products/{id}/skus` | add a variant: `{"code", "name"?, "options"?, "stock_available"?, "max_per_order"?, "weight_g"?, "size"?: {"length_mm", "width_mm", "height_mm"}, "prices": [{"currency", "amount", "compare_at_amount"?}]}` |
+| `GET` / `PATCH /v1/admin/skus/{id}` | view / change a variant. Sending `prices` replaces all its prices; `"size": null` clears the size, `"max_per_order": null` the limit per order |
 | `POST /v1/admin/skus/{id}/stock` | adjust stock: `{"delta": 5}` to add, `{"delta": -2}` to remove |
 | `POST /v1/admin/products/{id}/images` | upload an image (body = the image file). Query: `alt`, `sku_id` |
 | `PATCH` / `DELETE /v1/admin/images/{id}` | change `alt` / `position`, or remove |
@@ -462,6 +475,33 @@ curl -X POST "localhost:8080/v1/admin/products/$PRODUCT_ID/images?alt=Front%20vi
 ```
 
 ## Checkout and orders
+
+### Shipping methods
+
+Admins choose how shoppers can get their orders, in the `methods` list of
+`GET` / `PUT /v1/admin/shipping/settings`:
+
+| Method | What checkout offers |
+|---|---|
+| `flat_rate` | your own rates by delivery area (below). On by default. |
+| `easyparcel` | live courier prices; needs `[shipping.easyparcel]` and a connected account (see [EasyParcel](#easyparcel)) |
+| `pickup` | "Pick up at {name}", free, at the `pickup` point in the same settings (name, address, `state`, postcode, country, `hours`). Can't be switched on until the point has an address. |
+
+Several can be on at once; checkout merges their options, cheapest first. With
+none on, checkout has nothing to offer. (This used to be `[shipping] adapters`
+in the config file, which is now ignored with a warning.)
+
+**Pickup orders need no address.** A quote without `destination` offers only
+pickup, so a storefront can show "Pick up" before the shopper types an
+address. An order with `"shipping_option_id": "pickup:shop"` only needs
+`shipping_address.name` and `phone`. Its option carries `details` (where and
+when to collect), snapshotted with the order, and it's taxed by the pickup
+point's address rather than the shopper's. When it's packed, staff mark it
+ready with `POST /v1/admin/orders/{id}/ready` (the customer is emailed),
+then collected with `POST /v1/admin/orders/{id}/fulfil`. It can't be booked
+with a courier (`not_shippable`). With an address and no option chosen,
+checkout defaults to the cheapest delivery: free pickup is only ever chosen,
+never assumed.
 
 ### Setting up shipping and tax (staff)
 
@@ -495,6 +535,193 @@ curl -X POST localhost:8080/v1/admin/tax-rules -H "authorization: Bearer $TOKEN"
 
 The most specific tax rule for the address wins (postcode prefix, then state,
 then country). If none matches, `tax.default_rate_bp` applies.
+
+### Flyers and boxes
+
+Couriers charge each parcel by whichever is more: what it weighs, or its
+volumetric weight (length × width × height in cm ÷ 5000, in kg). So what an
+order is packed in matters as much as what's in it. Staff list the flyers
+and boxes the shop has:
+
+| Endpoint | What |
+|---|---|
+| `GET` / `POST /v1/admin/shipping/packagings` | list / add one: `{"kind": "satchel" \| "box", "name", "size": {"length_mm", "width_mm", "height_mm"}, "max_weight_g"?, "weight_g"?, "active"?, "position"?}` |
+| `PATCH` / `DELETE /v1/admin/shipping/packagings/{id}` | change (`"max_weight_g": null` removes the limit, `"active": false` stops using it) / delete |
+
+A box's `size` is its inside. A flyer (`satchel`) has its flat size, with
+`height_mm` how thick it can be filled. `weight_g` is the packaging's own
+weight, added to the parcel. A new shop starts with EasyParcel's L (A3,
+295 × 395 mm) and XL (A2, 390 × 498 mm) flyers and no boxes: measure what you
+buy and correct them.
+
+**How an order is packed.** Checkout works out a few ways to pack the basket
+from each product's `packing`, each variant's `size` and `weight_g`, and the
+active flyers and boxes:
+
+- flyer items in flyers, boxed items as they are, fragile items in boxes;
+- boxed items in a flyer when they fit;
+- boxed and fragile items sharing boxes;
+- everything in boxes.
+
+A flyer is measured by what's in it (plus 1 cm); a box from outside (its
+inside plus 1 cm). EasyParcel prices every one of those parcels, and each
+courier is offered at its cheapest packing. Flat rates go with the packing
+that weighs least as charged. The shipping option says which parcels it is
+(`parcels`: `kind` `satchel` | `box` | `own_box`, `name`, `size`, `weight_g`,
+`contents`), and the order keeps them as its `parcels`.
+
+- Fragile items (`requires_box`) are packed with `wrap_allowance_mm` added to
+  every side, for bubble wrap or paper: 10 mm (the default) packs a 10 cm mug
+  as 12 cm. Measure them bare. Other items are packed as measured.
+- Fragile items with no boxes on the list go at their own size: wrap them well.
+- An item with no `size` is packed as if it took no room.
+- No flyer or box is packed heavier than `max_parcel_weight_g` (30 kg unless
+  you change it), packaging included. Something heavier on its own goes as it
+  is.
+- In a basket of more than 8 units, each product first fills the flyer or box
+  that sends it cheapest per unit, stacked in rows and layers, as many times as
+  it's full. The rest goes in the snuggest one that holds it, and what's still
+  left is packed a few at a time. Baskets of more than 20 units are priced two
+  ways only: as they come, and everything in boxes. That keeps every quote
+  quick, which matters because anyone can ask for one.
+- An option for a basket that big, or in more parcels than
+  `check_parcels_over` (10 unless you change it), has `check_parcels: true`.
+  Staff should look at its parcels before booking, and a storefront can tell
+  the shopper that shipping may be confirmed.
+
+**Which boxes to have made.** `gnerkulfloot shipping suggest-boxes` suggests
+box sizes for your products. It uses every variant alone, every pair of
+variants, and your recent paid orders (which count three times as much). For
+each of those baskets that needs a box (something fragile, or several boxed
+things), it finds the snuggest box. Then it picks the sizes that make
+sending them all cheapest: what couriers charge by weight or size, plus a
+fee per parcel. `--count 3` (the default) is how many sizes, and
+`--padding-cm 1` (the default) extra room on each measurement of the box,
+so it isn't a squeeze. Fragile things already get the wrapping allowance, as
+at checkout. Sizes are
+inside measurements, in whole centimetres. Add the boxes you get under the
+flyers and boxes list. With Docker: `docker compose exec app gnerkulfloot
+shipping suggest-boxes`. Variants without a `size` are left out.
+
+### EasyParcel
+
+[EasyParcel](https://easyparcel.com/my/) books Malaysian couriers (J&T, Pos
+Laju, DHL, Ninja Van…) from one wallet. It has no flat rates: every courier
+prices each parcel by origin and destination, weight and box size.
+
+**1. Create an app** in EasyParcel's Developer Hub (https://api.easyparcel.com →
+Applications → Create New Application). Set its redirect URI to
+`{server.public_url}/v1/shipping/easyparcel/callback`, e.g.
+`http://localhost:8080/v1/shipping/easyparcel/callback` locally, and copy the
+client ID and secret into config:
+
+```toml
+[shipping.easyparcel]
+client_id = "..."
+client_secret = "..."            # better: GNK__SHIPPING__EASYPARCEL__CLIENT_SECRET
+token_key = "..."                # openssl rand -base64 32
+```
+
+`server.public_url` must be set. `token_key` encrypts the EasyParcel login we
+keep in the database; changing it means connecting again.
+
+**2. Connect the account.** EasyParcel only offers an OAuth login, so an admin
+connects the shop's account once:
+
+| Endpoint | What |
+|---|---|
+| `POST /v1/admin/shipping/easyparcel/connect` | `{"return_to": "https://admin.example.com/settings"}` → `{"authorize_url"}`. Send the browser there to log in at EasyParcel. `return_to` must be on an origin in `server.cors_origins`, and gets `?easyparcel=connected`, or `?easyparcel=error&reason=cancelled\|failed`. |
+| `GET /v1/admin/shipping/easyparcel` | whether it's configured and connected, who connected it, and the wallet balance |
+| `DELETE /v1/admin/shipping/easyparcel` | disconnect |
+
+Whether it's a **sandbox or live** account depends on which one the admin
+logs in with. For testing, add a sandbox connection to your app in the
+Developer Hub (Settings → Connection Management → Add New Connection →
+Sandbox) and top it up with test credit there. A sandbox login can't become
+live: connect again with the live account.
+
+The login is refreshed automatically. If EasyParcel stops accepting it (revoked,
+or unused for too long), the status says so and an admin connects again.
+
+**3. Set the ship-from address and pricing** (staff):
+
+| Endpoint | What |
+|---|---|
+| `GET` / `PUT /v1/admin/shipping/settings` | `origin` (name, phone, address, `postcode`, `subdivision` such as `MY-13`, `country`), `service_method` (`dropoff` or `pickup`), `max_options` (how many couriers checkout shows), `couriers` (EasyParcel courier ids to offer; empty = all), `markup` (`percent_bp`, `fixed`, `round_up_to`), `max_parcel_weight_g` (1000–70000), `check_parcels_over` (1–100), `wrap_allowance_mm` (0–100, added to every side of fragile items) |
+| `GET /v1/admin/shipping/easyparcel/couriers` | the couriers EasyParcel offers from your ship-from address, `[{courier_id, name}]`: put the ones to offer in `couriers` |
+
+Nothing is offered at checkout until the origin postcode and state are set.
+Shoppers pay the courier's price (which includes SST) × (1 + `percent_bp` /
+10000) + `fixed`, rounded up to a multiple of `round_up_to`; all zeros is the
+courier's price. Each parcel is priced at its size in whole centimetres and
+its weight, at least 100 g (see [Flyers and boxes](#flyers-and-boxes)).
+
+**4. Offer live prices at checkout** by adding `easyparcel` to the shipping
+`methods` (see [Shipping methods](#shipping-methods)).
+
+Options look like `{"id": "easyparcel:EP-CS050", "name": "J&T Express (3 days)", "price": …}`,
+merged with the other adapters' options, cheapest first, with the `parcels`
+they're priced for. EasyParcel prices only MYR orders within Malaysia.
+Answers are cached for five minutes per route and parcel, and every parcel
+not cached is asked about in one request. If EasyParcel is slow (`quote_timeout_secs`, 5 by default) or failing,
+checkout carries on with the other adapters' options. Leave `easyparcel` out
+of `methods` to keep your own flat rates at checkout and only book through
+EasyParcel.
+
+**Compare before choosing.** `gnerkulfloot shipping compare` prints your
+cheapest flat rate next to the cheapest EasyParcel courier (and what checkout
+would charge after the markup) for major towns at 0.3–5 kg, each in the
+smallest flyer it fits, from the ship-from address. `--weights 500,2000` and `--to 50450:Kuala Lumpur,88000:Sabah`
+change the grid. With Docker: `docker compose exec app gnerkulfloot shipping compare`.
+
+**5. Book shipments** (staff). Booking **charges the EasyParcel wallet**, so
+it only happens when staff ask:
+
+| Endpoint | What |
+|---|---|
+| `GET /v1/admin/orders/{id}/shipment/quotes` | the services you could book for this order's parcels, at cost for them all, cheapest first; `chosen_at_checkout` marks the shopper's pick |
+| `POST /v1/admin/orders/{id}/shipment` | book every parcel not booked yet: `{"service_id"?, "collection_date"?}`. Defaults to the shopper's EasyParcel choice (required if they picked a flat rate) and tomorrow. Returns the order with a shipment per parcel in `shipments` (`parcel_id`, `label_url`: the PDF to print, `tracking_number`, `cost`), and marks it sent once every parcel is booked. Send an `Idempotency-Key` to retry safely. |
+| `POST /v1/admin/orders/{id}/shipment/cancel` | cancel every booked parcel: EasyParcel refunds the wallet and the order is paid again. Refused once the courier has it, or 7 days after the collection date. |
+| `POST /v1/admin/orders/{id}/parcels` | add a parcel: `{"kind"?, "packaging_id"?, "name", "size", "weight_g", "contents"?}` |
+| `PATCH` / `DELETE /v1/admin/orders/{id}/parcels/{parcel_id}` | change a parcel that isn't booked (any of those fields; `"packaging_id": null` when it's not one of yours), or remove one that's never been booked |
+
+Parcels are what checkout planned. If the order is packed differently on the
+day, change them before booking: the booking and the quotes use them as they
+are. `contents` can only name SKUs on the order. A parcel's bookings, even
+cancelled ones, are kept, so a parcel that's been booked can be changed but
+not removed.
+
+The shopper's order shows each of its `parcels` with its `shipment` (courier,
+`tracking_number`, `tracking_url`), and `shipment` for the first, and they're
+emailed them; labels and costs are only for staff. If EasyParcel books some
+parcels and refuses others, the booked ones stay booked and booking again
+books the rest.
+The ship-from address needs a name, phone, address and city as well as a
+postcode and state for the label.
+
+A parcel has at most one live shipment, enforced by the database, so a double
+click or two people booking at once can't pay twice. If EasyParcel's answer
+is lost (a timeout), the booking answers `booking_unconfirmed` and stays
+pending, without being booked again, until EasyParcel says what happened.
+Refusals (`easyparcel_rejected` with EasyParcel's reason,
+`insufficient_balance`) can be retried. The worker looks for a lost booking
+among EasyParcel's recent shipments after five minutes (by the shipment id we
+send as its `reference`): found, it's recorded as booked; still missing after
+half an hour, it's marked failed and can be booked again.
+
+**6. Tracking.** The worker asks EasyParcel about booked shipments every half
+hour until they're delivered, returned or cancelled, and records the status
+and its history: the shopper's order shows `shipment.status`, `events` and
+`delivered_at`. A tracking number assigned after booking is picked up the
+same way, and the shopper is emailed it then.
+
+For updates within a minute, register
+`{server.public_url}/v1/shipping/easyparcel/webhook` in your app's Webhook
+settings in the Developer Hub, for the shipment status, AWB and tracking
+topics. EasyParcel doesn't sign webhooks, so a webhook only makes the shop ask
+EasyParcel's API sooner; nothing in its body is believed. It needs a public
+HTTPS address, so locally the half-hourly checks do the work. In the sandbox,
+statuses don't move on their own.
 
 ### Buying (shoppers)
 
@@ -547,6 +774,8 @@ address and the chosen option; anything price-like in the request is ignored.
 |---|---|---|---|
 | 409 | `out_of_stock` | not enough stock for a line | `sku_id`, `available` |
 | 409 | `unavailable` | item not for sale, or no price in this currency | `sku_id` |
+| 422 | `over_order_limit` | more of a variant than one order may take (`max_per_order` on the variant) | `sku_id`, `max` |
+| 429 | `too_many_unpaid` | this shopper already has `max` orders awaiting payment; pay or cancel one | `max` |
 | 422 | `shipping_unavailable` | no shipping option for this address and currency | |
 | 422 | `unknown_shipping_option` | the chosen option doesn't apply any more; re-quote | |
 | 422 | `idempotency_key_reused` | the same key was sent with a different order | |
@@ -557,7 +786,8 @@ address and the chosen option; anything price-like in the request is ignored.
 |---|---|
 | `pending_payment` | placed, stock held, waiting for payment |
 | `paid` | payment confirmed by the payment provider, or by staff |
-| `fulfilled` | sent to the customer; staff mark it with `POST /v1/admin/orders/{id}/fulfil` |
+| `ready_for_pickup` | a pickup order that's packed and waiting; staff mark it with `POST /v1/admin/orders/{id}/ready`, which emails the customer where and when to collect it (once) |
+| `fulfilled` | sent to the customer, or collected; staff mark it with `POST /v1/admin/orders/{id}/fulfil` (from `paid` or `ready_for_pickup`) |
 | `cancelled` | cancelled by staff before payment; stock went back on sale |
 | `expired` | not paid within `checkout.payment_window_minutes`; stock went back on sale |
 

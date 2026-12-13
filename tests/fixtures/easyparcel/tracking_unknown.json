@@ -1,0 +1,14 @@
+{
+ "status_code": 200,
+ "request_id": "1791952070783.f2c431ae-ca6c-4c2d-bbcb-94c1932ec50d",
+ "message": "0 requests success, 1 request error.",
+ "data": {
+  "results": [
+   {
+    "awb_number": "NOTAREALAWB123",
+    "status": "not_found",
+    "message": "AWB number not found"
+   }
+  ]
+ }
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipments SET updated_at = now() - interval '6 minutes', created_at = now() - interval '31 minutes' WHERE status = 'booking'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7388c1a59c2aa43b47c718a6444c77545176cbea1d10c6aa9b54ed9ac48b211c"
+}

@@ -12,8 +12,13 @@ Order #{{ number }}
   {{ tax_name }}{% if tax_included %} (included){% endif %}    {{ tax }}
   Total    {{ total }}
 
+{% if pickup -%}
+Pick up at {{ pickup_name }}:
+{{ pickup_details }}
+{%- else -%}
 Shipping to:
 {{ address }}
+{%- endif %}
 
 {% if awaiting_payment -%}
 We'll hold your items for {{ pay_within }} while we wait for your payment, and

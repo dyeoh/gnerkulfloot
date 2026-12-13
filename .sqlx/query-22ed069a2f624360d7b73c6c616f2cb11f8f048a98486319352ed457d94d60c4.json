@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipments SET status = 'failed', failure = $2, updated_at = now() WHERE id = $1 AND status = 'booking'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22ed069a2f624360d7b73c6c616f2cb11f8f048a98486319352ed457d94d60c4"
+}

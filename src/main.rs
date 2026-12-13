@@ -9,6 +9,7 @@ use gnerkulfloot::{
     auth::{Role, password, setup, users},
     config::{Config, LogFormat},
     db,
+    shipping::{compare, suggest},
     state::AppState,
     worker,
 };
@@ -41,6 +42,35 @@ enum Command {
     /// Manage staff and admin accounts.
     #[command(subcommand)]
     Admin(AdminCommand),
+    /// Shipping tools.
+    #[command(subcommand)]
+    Shipping(ShippingCommand),
+}
+
+#[derive(Subcommand)]
+enum ShippingCommand {
+    /// Print the flat rates next to EasyParcel's courier prices, from the
+    /// ship-from address in the shipping settings. Needs EasyParcel connected.
+    Compare {
+        /// Weights in grams, comma-separated.
+        #[arg(long, value_delimiter = ',', default_value = "300,1000,1500,3000,5000")]
+        weights: Vec<i64>,
+        /// Destinations as POSTCODE:State, e.g. 50450:Kuala Lumpur. Default: major towns, West and East.
+        #[arg(long = "to", value_delimiter = ',')]
+        places: Vec<String>,
+    },
+    /// Suggest box sizes to have made, from the products' sizes and past
+    /// orders. Prints each size and how many sample baskets would use it.
+    SuggestBoxes {
+        /// How many sizes.
+        #[arg(long, default_value_t = 3)]
+        count: usize,
+        /// Room added to each measurement of the box, in cm, so it isn't a
+        /// squeeze. Wrapping around fragile things is already allowed for
+        /// (`wrap_allowance_mm` in the shipping settings).
+        #[arg(long, default_value_t = 1)]
+        padding_cm: i32,
+    },
 }
 
 #[derive(Subcommand)]
@@ -68,6 +98,11 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let config = Config::load(&cli.config).context("loading config")?;
     init_tracing(config.server.log_format);
+    if config.shipping.adapters.is_some() {
+        tracing::warn!(
+            "shipping.adapters is no longer used: switch shipping methods on and off in the admin (/v1/admin/shipping/settings)"
+        );
+    }
 
     match cli.command.unwrap_or(Command::Serve { no_worker: false }) {
         Command::Serve { no_worker } => serve(config, !no_worker).await,
@@ -101,6 +136,41 @@ async fn main() -> anyhow::Result<()> {
         }) => {
             let pool = ready_pool(&config).await?;
             create_account(&pool, &config, &email, role, password_stdin).await
+        }
+        Command::Shipping(ShippingCommand::Compare { weights, places }) => {
+            let pool = ready_pool(&config).await?;
+            let state = AppState::new(pool, config).context("setting up adapters")?;
+            let easyparcel = state
+                .easyparcel
+                .as_ref()
+                .context("EasyParcel isn't configured: add [shipping.easyparcel]")?;
+            let places = if places.is_empty() {
+                compare::default_places()
+            } else {
+                places
+                    .iter()
+                    .map(|p| {
+                        let (postcode, state) = p.split_once(':').context("--to takes POSTCODE:State")?;
+                        Ok(compare::Place {
+                            label: state.trim().to_owned(),
+                            postcode: postcode.trim().to_owned(),
+                            state: state.trim().to_owned(),
+                        })
+                    })
+                    .collect::<anyhow::Result<_>>()?
+            };
+            let rows = compare::compare(&state.db, easyparcel, &places, &weights).await?;
+            print!("{}", compare::render(&rows));
+            Ok(())
+        }
+        Command::Shipping(ShippingCommand::SuggestBoxes { count, padding_cm }) => {
+            anyhow::ensure!((1..=10).contains(&count), "--count must be between 1 and 10");
+            anyhow::ensure!((0..=20).contains(&padding_cm), "--padding-cm must be between 0 and 20");
+            let pool = ready_pool(&config).await?;
+            let baskets = suggest::samples(&mut *pool.acquire().await?).await?;
+            let found = tokio::task::spawn_blocking(move || suggest::suggest(&baskets, count, padding_cm * 10)).await?;
+            print!("{}", suggest::render(&found));
+            Ok(())
         }
     }
 }

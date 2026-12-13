@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE easyparcel_account SET access_token = $1, access_expires_at = $2,\n                   refresh_token = COALESCE($3, refresh_token),\n                   refresh_expires_at = COALESCE($4, refresh_expires_at), refreshed_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Timestamptz",
+        "Bytea",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c28c8fd90edbb50043315afb893a6b99a70d409e5496d7230c680b12f74b4d5a"
+}

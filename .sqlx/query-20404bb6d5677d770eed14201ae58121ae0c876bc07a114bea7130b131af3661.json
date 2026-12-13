@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT parcel_id FROM shipments WHERE order_id = $1 AND status IN ('booking', 'booked')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "parcel_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "20404bb6d5677d770eed14201ae58121ae0c876bc07a114bea7130b131af3661"
+}

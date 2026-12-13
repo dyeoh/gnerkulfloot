@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipments SET tracking_status_code = $2, tracking_status = $3,\n               delivered_at = CASE WHEN $2::INTEGER = $4::INTEGER THEN COALESCE(delivered_at, $5, now()) ELSE delivered_at END,\n               next_check_at = CASE WHEN $2::INTEGER = ANY($6::INTEGER[]) THEN NULL ELSE next_check_at END,\n               updated_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Int4",
+        "Timestamptz",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22e1166746b5a63db78b91e88170f40fda3f1ef43e4f0befa8ff7ca79fb4ca40"
+}

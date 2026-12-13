@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO order_parcels (id, order_id, position, kind, packaging_id, name, length_mm, width_mm, height_mm,\n                                    weight_g, contents)\n         VALUES ($1, $2, (SELECT COALESCE(MAX(position) + 1, 0) FROM order_parcels WHERE order_id = $2),\n                 $3, $4, $5, $6, $7, $8, $9, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1dfaf91d005dd511e60d964f2f72dc6bd71281de06e482ac5c1105c7a4dcaf70"
+}
