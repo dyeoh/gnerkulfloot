@@ -6,9 +6,10 @@
 //! it commits, the job will run even if the server crashes a moment later.
 //!
 //! Delivery is at least once. A worker that dies after doing a job but before
-//! recording it lets the job's lock lapse, and the job runs again. Jobs must
-//! tolerate that (a rare duplicate email is acceptable; a duplicate charge
-//! would not be, so payments never run as jobs).
+//! recording it lets the job's lock lapse, and the job runs again; so does a
+//! single job that takes longer than its lock. Jobs must tolerate that (a
+//! rare duplicate email is acceptable; a duplicate charge would not be, so
+//! payments never run as jobs).
 
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
@@ -21,9 +22,10 @@ use crate::{
     mail::{self, MailAdapter, OrderEmail},
 };
 
-/// How long a worker owns a claimed job before others may retry it.
+/// How long a worker owns a claimed job before others may retry it. It's
+/// counted from the moment the job starts (see [`run_due`]), so it only has
+/// to outlast the slowest single job.
 const LOCK_SECS: f64 = 300.0;
-const BATCH: i64 = 10;
 /// Retry delays grow 30 s, 1 min, 2 min… up to this.
 const MAX_BACKOFF_SECS: f64 = 3600.0;
 
@@ -90,8 +92,9 @@ enum JobError {
     Database(#[from] sqlx::Error),
 }
 
-/// Claims and runs the jobs that are due. Safe on any number of workers at
-/// once: each job is claimed by exactly one. Returns how many jobs ran.
+/// Claims and runs the jobs that are due, oldest first, until none are left.
+/// Safe on any number of workers at once: each job is claimed by exactly one.
+/// Returns how many jobs ran.
 pub async fn run_due(
     db: &PgPool,
     mail: &dyn MailAdapter,
@@ -99,27 +102,37 @@ pub async fn run_due(
     checkout: &CheckoutConfig,
     auth: &AuthConfig,
 ) -> Result<usize, sqlx::Error> {
-    let claimed = sqlx::query!(
-        "UPDATE jobs SET locked_until = now() + make_interval(secs => $1), attempts = attempts + 1
-         WHERE id IN (
-             SELECT id FROM jobs
-             WHERE completed_at IS NULL AND failed_at IS NULL AND run_at <= now()
-               AND (locked_until IS NULL OR locked_until < now())
-             ORDER BY run_at LIMIT $2
-             FOR UPDATE SKIP LOCKED
-         )
-         RETURNING id, kind, payload, attempts, max_attempts, run_at, created_at",
-        LOCK_SECS,
-        BATCH
-    )
-    .fetch_all(db)
-    .await?;
-    // RETURNING doesn't keep the subquery's order, so restore queue order:
-    // a customer must get "order received" before "payment received".
-    let mut claimed = claimed;
-    claimed.sort_by_key(|j| (j.run_at, j.created_at, j.id));
+    let mut ran = 0;
+    loop {
+        // One job per claim, never a batch. A job's lease starts when it's
+        // claimed, so claiming several at once starts the clock on jobs that
+        // have to wait their turn: when the ones ahead are slow, the lease of
+        // a job further back lapses before this worker gets to it, another
+        // worker claims it, and both run it. Claimed one at a time, a job is
+        // only ever owned while it's running, and a worker that dies gives up
+        // (and uses an attempt of) only the job it was on.
+        //
+        // Oldest first: a customer must get "order received" before "payment
+        // received".
+        let claimed = sqlx::query!(
+            "UPDATE jobs SET locked_until = now() + make_interval(secs => $1), attempts = attempts + 1
+             WHERE id = (
+                 SELECT id FROM jobs
+                 WHERE completed_at IS NULL AND failed_at IS NULL AND run_at <= now()
+                   AND (locked_until IS NULL OR locked_until < now())
+                 ORDER BY run_at, created_at, id LIMIT 1
+                 FOR UPDATE SKIP LOCKED
+             )
+             RETURNING id, kind, payload, attempts, max_attempts",
+            LOCK_SECS
+        )
+        .fetch_optional(db)
+        .await?;
+        let Some(job) = claimed else {
+            return Ok(ran);
+        };
+        ran += 1;
 
-    for job in &claimed {
         let outcome = match serde_json::from_value::<Job>(job.payload.clone()) {
             Ok(parsed) => run(db, mail, shop, checkout, auth, &parsed).await,
             Err(e) => Err(e.into()),
@@ -158,7 +171,6 @@ pub async fn run_due(
             }
         }
     }
-    Ok(claimed.len())
 }
 
 async fn run(

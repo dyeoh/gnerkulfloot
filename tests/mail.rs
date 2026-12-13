@@ -15,6 +15,7 @@ use axum::{Router, http::StatusCode};
 use common::{admin_token, send};
 use gnerkulfloot::{
     config::{MailTransportConfig, SmtpSecurity},
+    jobs,
     mail::{Email, Log, MailAdapter, MailError},
     state::AppState,
     worker,
@@ -327,4 +328,65 @@ async fn a_mail_server_that_never_answers_fails_the_send_and_the_job_is_retried(
         .await
         .unwrap();
     assert!((20.0..=31.0).contains(&delay), "retried ~30 s later, got {delay}");
+}
+
+/// A mail server so slow that every send uses up 200 of a lease's 300
+/// seconds, next to a second worker that runs whatever it's allowed to claim
+/// in the meantime. The clock isn't really waited on: the leases are moved
+/// 200 seconds back instead.
+struct SlowBesideAnotherWorker {
+    db: PgPool,
+    config: gnerkulfloot::config::Config,
+    inner: Log,
+}
+
+#[async_trait]
+impl MailAdapter for SlowBesideAnotherWorker {
+    fn id(&self) -> &'static str {
+        "slow"
+    }
+
+    async fn send(&self, email: &Email) -> Result<(), MailError> {
+        sqlx::query("UPDATE jobs SET locked_until = locked_until - interval '200 seconds'")
+            .execute(&self.db)
+            .await
+            .unwrap();
+        let c = &self.config;
+        while jobs::run_due(&self.db, &self.inner, &c.shop, &c.checkout, &c.auth)
+            .await
+            .unwrap()
+            > 0
+        {}
+        self.inner.send(email).await
+    }
+}
+
+#[sqlx::test]
+async fn slow_jobs_dont_let_a_second_worker_run_the_ones_queued_behind_them_too(db: PgPool) {
+    let log = Log::new("shop@shop.test".into());
+    let mut config = common::config();
+    config.shop.name = "Kuih Shop".into();
+    let slow = Arc::new(SlowBesideAnotherWorker {
+        db: db.clone(),
+        config,
+        inner: log.clone(),
+    });
+    let s = shop(db.clone(), slow, 50).await;
+    for _ in 0..4 {
+        order(&s, "Siti", 1).await;
+    }
+
+    // No single job outlasts its lease, so no job may run twice, however
+    // long the jobs ahead of it took.
+    worker::run_jobs(&s.state).await;
+    let mut subjects: Vec<String> = log.outbox().into_iter().map(|e| e.subject).collect();
+    subjects.sort();
+    let expected: Vec<String> = (1001..1005)
+        .map(|number| format!("Order #{number} received · Kuih Shop"))
+        .collect();
+    assert_eq!(subjects, expected, "every email once");
+    assert!(
+        jobs(&db).await.iter().all(|j| j.1 == 1 && j.3),
+        "each job claimed once and completed"
+    );
 }
