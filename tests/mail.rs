@@ -2,15 +2,19 @@
 
 mod common;
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicU32, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::Duration,
 };
 
 use async_trait::async_trait;
 use axum::{Router, http::StatusCode};
 use common::{admin_token, send};
 use gnerkulfloot::{
+    config::{MailTransportConfig, SmtpSecurity},
     mail::{Email, Log, MailAdapter, MailError},
     state::AppState,
     worker,
@@ -282,4 +286,45 @@ async fn emails_go_out_in_the_order_they_were_queued(db: PgPool) {
         expected.push(format!("Payment received for order #{number} · Kuih Shop"));
     }
     assert_eq!(subjects, expected);
+}
+
+#[sqlx::test]
+async fn a_mail_server_that_never_answers_fails_the_send_and_the_job_is_retried(db: PgPool) {
+    // Accepts connections and then says nothing, not even the SMTP greeting.
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = server.accept().await {
+            held.push(socket);
+        }
+    });
+    let smtp = gnerkulfloot::mail::from_config(&MailTransportConfig::Smtp {
+        host: "127.0.0.1".into(),
+        port,
+        username: None,
+        password: None,
+        security: SmtpSecurity::None,
+        from: "Kuih Shop <orders@shop.test>".into(),
+        reply_to: None,
+        timeout_secs: 1,
+    })
+    .unwrap();
+    let s = shop(db.clone(), smtp, 5).await;
+    order(&s, "Siti", 1).await;
+
+    // Without a timeout the worker would wait here for ever.
+    tokio::time::timeout(Duration::from_secs(10), worker::run_jobs(&s.state))
+        .await
+        .expect("the worker gave up on the silent mail server");
+
+    let (_, attempts, error, done) = jobs(&db).await.remove(0);
+    assert_eq!((attempts, done), (1, false), "failed, to be tried again");
+    let error = error.unwrap();
+    assert!(error.contains("no answer within 1 s"), "{error}");
+    let delay: f64 = sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM run_at - now())::float8 FROM jobs")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert!((20.0..=31.0).contains(&delay), "retried ~30 s later, got {delay}");
 }

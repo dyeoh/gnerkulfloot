@@ -1,6 +1,8 @@
 //! The `smtp` mail adapter. Works with any SMTP server; for Google Workspace
 //! use `smtp.gmail.com:587` with an app password, or Workspace's SMTP relay.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
@@ -15,6 +17,8 @@ pub struct Smtp {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
     reply_to: Option<Mailbox>,
+    /// The longest one send may take, from connecting to the server's last answer.
+    timeout: Duration,
 }
 
 fn mailbox(address: &str) -> Result<Mailbox, MailError> {
@@ -35,11 +39,14 @@ impl Smtp {
             security,
             from,
             reply_to,
+            timeout_secs,
         } = cfg
         else {
             panic!("Smtp::new needs an smtp config");
         };
         let transport_err = |e: lettre::transport::smtp::Error| MailError::Transport(e.to_string());
+        // Zero would fail every send before it started.
+        let timeout = Duration::from_secs((*timeout_secs).max(1));
         let mut builder = match security {
             SmtpSecurity::Starttls => {
                 AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host).map_err(transport_err)?
@@ -47,7 +54,9 @@ impl Smtp {
             SmtpSecurity::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(host).map_err(transport_err)?,
             SmtpSecurity::None => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host),
         }
-        .port(*port);
+        .port(*port)
+        // Only bounds connecting; `send` bounds the whole exchange.
+        .timeout(Some(timeout));
         if let (Some(user), Some(pass)) = (username, password) {
             builder = builder.credentials(Credentials::new(user.clone(), pass.clone()));
         }
@@ -55,6 +64,7 @@ impl Smtp {
             transport: builder.build(),
             from: mailbox(from)?,
             reply_to: reply_to.as_deref().map(mailbox).transpose()?,
+            timeout,
         })
     }
 }
@@ -79,10 +89,19 @@ impl MailAdapter for Smtp {
                 email.html.clone(),
             ))
             .map_err(|e| MailError::Build(e.to_string()))?;
-        self.transport
-            .send(message)
-            .await
-            .map_err(|e| MailError::Transport(e.to_string()))?;
-        Ok(())
+        // lettre's own timeout only covers connecting. A server that accepts
+        // the connection and then goes quiet would hold the worker, and every
+        // job queued behind this one, for good. Giving up is a failed send
+        // like any other: the job is retried later. The server may have taken
+        // the email just before going quiet, so a retry can send it twice,
+        // which jobs already have to tolerate.
+        match tokio::time::timeout(self.timeout, self.transport.send(message)).await {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(e)) => Err(MailError::Transport(e.to_string())),
+            Err(_) => Err(MailError::Transport(format!(
+                "no answer within {} s (mail.transactional.timeout_secs)",
+                self.timeout.as_secs()
+            ))),
+        }
     }
 }
