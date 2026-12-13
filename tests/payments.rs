@@ -503,3 +503,31 @@ async fn staff_mark_offline_payments(db: PgPool) {
         "order_not_payable"
     );
 }
+
+#[sqlx::test]
+async fn two_people_marking_an_order_paid_at_once_pay_it_once(db: PgPool) {
+    let s = shop(db, 5).await;
+    let (id, _) = order(&s, 1).await;
+    let path = format!("/v1/admin/orders/{id}/mark-paid");
+
+    let attempts: Vec<_> = (0..8)
+        .map(|_| {
+            let (app, admin, path) = (s.app.clone(), s.admin.clone(), path.clone());
+            tokio::spawn(async move { send(&app, "POST", &path, Some(&admin), None).await })
+        })
+        .collect();
+    let mut both = Vec::new();
+    for attempt in attempts {
+        both.push(attempt.await.unwrap());
+    }
+    let ok = both.iter().filter(|r| r.status == StatusCode::OK).count();
+    assert_eq!(ok, 1, "{:?}", both.iter().map(|r| &r.json).collect::<Vec<_>>());
+    assert!(
+        both.iter()
+            .filter(|r| r.status != StatusCode::OK)
+            .all(|r| r.json["code"] == "order_not_payable")
+    );
+    let (status, via, review) = order_status(&s, &id).await;
+    assert_eq!((status.as_str(), via.as_deref()), ("paid", Some("manual")));
+    assert_eq!(review, None, "not flagged as paid twice");
+}
