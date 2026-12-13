@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO idempotency_keys (scope, key, request_hash, response_body)\n             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bytea",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f72d9d0ba691a8b216aff9b4a9ccb9c6f75b5bbc2dc57fad64c929aa1ed469fa"
+}

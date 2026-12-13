@@ -2322,3 +2322,112 @@ async fn staff_change_parcels_until_they_are_booked(db: PgPool) {
         StatusCode::NOT_FOUND
     );
 }
+
+#[sqlx::test]
+async fn adding_a_parcel_again_with_the_same_key_adds_it_once(db: PgPool) {
+    let s = shop(db, 5).await;
+    let wok = product(&s, "Wok", "pre_boxed", [400, 400, 140], 2000).await;
+    let order = |email: &'static str| {
+        send(
+            &s.app,
+            "POST",
+            "/v1/orders",
+            None,
+            Some(json!({
+                "email": email, "currency": "MYR", "lines": [{"sku_id": wok, "quantity": 1}],
+                "shipping_option_id": "easyparcel:EP-CS050",
+                "shipping_address": {"name": "Siti", "line1": "1 Jalan Ampang", "city": "Kuala Lumpur", "state": "Kuala Lumpur",
+                                     "postcode": "50450", "country": "MY", "phone": "012-345 6789"},
+            })),
+        )
+    };
+    let placed = order("siti@example.com").await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{:?}", placed.json);
+    let id = placed.json["order"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(placed.json["order"]["parcels"].as_array().unwrap().len(), 1);
+    let lid = json!({"kind": "satchel", "name": "Lid", "size": {"length_mm": 300, "width_mm": 300, "height_mm": 20},
+                     "weight_g": 100, "contents": [{"sku_id": wok, "quantity": 1}]});
+    let add = |order: String, key: Option<&'static str>, body: Value| {
+        let app = s.app.clone();
+        let auth = format!("Bearer {}", s.admin);
+        async move {
+            let mut headers = vec![("authorization", auth.as_str())];
+            if let Some(k) = key {
+                headers.push(("idempotency-key", k));
+            }
+            common::send_with_headers(
+                &app,
+                "POST",
+                &format!("/v1/admin/orders/{order}/parcels"),
+                &headers,
+                Some(body),
+            )
+            .await
+        }
+    };
+
+    // The answer to the first try is lost, so the admin app sends it again.
+    let first = add(id.clone(), Some("add-lid"), lid.clone()).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{:?}", first.json);
+    assert!(!first.headers.contains_key("idempotent-replayed"));
+    assert_eq!(kinds(&first.json["parcels"]), ["own_box", "satchel"]);
+    let retry = add(id.clone(), Some("add-lid"), lid.clone()).await;
+    assert_eq!(retry.status, StatusCode::CREATED, "{:?}", retry.json);
+    assert_eq!(retry.json["parcels"], first.json["parcels"], "a retry adds nothing");
+    assert_eq!(retry.headers["idempotent-replayed"], "true");
+
+    // The key belongs to that parcel on that order.
+    let mut heavier = lid.clone();
+    heavier["weight_g"] = json!(200);
+    let other = order("aminah@example.com").await.json["order"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (order, body) in [(id.clone(), heavier), (other, lid.clone())] {
+        let reused = add(order, Some("add-lid"), body).await;
+        assert_eq!(reused.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", reused.json);
+        assert_eq!(reused.json["code"], "idempotency_key_reused");
+    }
+    assert_eq!(
+        add(id.clone(), Some(""), lid.clone()).await.status,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Two at once (a double click): one parcel.
+    let both = futures_join((0..2).map(|_| tokio::spawn(add(id.clone(), Some("double-click"), lid.clone())))).await;
+    assert!(both.iter().all(|r| r.status == StatusCode::CREATED));
+    assert_eq!(
+        both.iter()
+            .filter(|r| r.headers.contains_key("idempotent-replayed"))
+            .count(),
+        1
+    );
+
+    // Without a key, each request is a parcel, as before.
+    let res = add(id.clone(), None, lid.clone()).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    assert_eq!(
+        kinds(&res.json["parcels"]),
+        ["own_box", "satchel", "satchel", "satchel"]
+    );
+
+    // A retry still gets its answer once the order has been sent; a new parcel doesn't.
+    for path in ["mark-paid", "shipment"] {
+        let res = send(
+            &s.app,
+            "POST",
+            &format!("/v1/admin/orders/{id}/{path}"),
+            Some(&s.admin),
+            (path == "shipment").then(|| json!({})),
+        )
+        .await;
+        assert!(res.status.is_success(), "{path}: {:?}", res.json);
+    }
+    let late = add(id.clone(), Some("add-lid"), lid.clone()).await;
+    assert_eq!(late.status, StatusCode::CREATED, "{:?}", late.json);
+    assert_eq!(late.json["parcels"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        add(id.clone(), Some("too-late"), lid).await.status,
+        StatusCode::CONFLICT
+    );
+}

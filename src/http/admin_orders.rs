@@ -5,7 +5,8 @@ use std::sync::Arc;
 use axum::{
     Json,
     extract::{Path, Query, State},
-    http::{HeaderMap, HeaderName, StatusCode},
+    http::{HeaderMap, HeaderName, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
 };
 use serde::Serialize;
 use utoipa_axum::{router::OpenApiRouter, routes};
@@ -21,7 +22,7 @@ use crate::{
     shipping::{
         EasyParcel,
         easyparcel::booking::{BookRequest, ServiceQuote},
-        parcels::{self, NewParcel, ParcelPatch},
+        parcels::{self, Added, NewParcel, ParcelPatch},
         shipments::{self, AdminShipment},
     },
     state::AppState,
@@ -360,20 +361,32 @@ async fn cancel_shipment(
 ///
 /// For when an order goes in more parcels than checkout planned. Only before
 /// it's sent.
+///
+/// Send an `Idempotency-Key` header (e.g. a UUID made when staff press
+/// "Add parcel") so a retry after a network error can't add the parcel twice.
+/// A repeat adds nothing and answers with the order as it is now, with
+/// `Idempotent-Replayed: true`. Without the header, every request adds a
+/// parcel.
 #[utoipa::path(
     post,
     path = "/admin/orders/{id}/parcels",
     tag = "admin-orders",
-    params(("id" = Uuid, Path, description = "Order id")),
+    params(("id" = Uuid, Path, description = "Order id"),
+        ("Idempotency-Key" = Option<String>, Header,
+            description = "Unique per parcel added; a repeat adds nothing")),
     request_body = NewParcel,
     security(("bearer" = [])),
     responses(
-        (status = 201, description = "The order with the parcel added", body = AdminOrder),
+        (status = 201, description = "The order with the parcel added (or already added, for a repeat)",
+            body = AdminOrder,
+            headers(("Idempotent-Replayed" = String, description = "`true` when this is a repeat"))),
         (status = 400, response = BadRequest),
         (status = 401, response = Unauthorized),
         (status = 403, response = Forbidden),
         (status = 404, response = NotFound),
         (status = 409, description = "The order's already sent",
+            body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`idempotency_key_reused` (the key was used for a different parcel or order)",
             body = Problem, content_type = "application/problem+json"),
     ),
 )]
@@ -381,11 +394,30 @@ async fn add_parcel(
     State(state): State<AppState>,
     StaffUser(user): StaffUser,
     Path(id): Path<Uuid>,
+    headers: HeaderMap,
     Json(body): Json<NewParcel>,
-) -> Result<(StatusCode, Json<AdminOrder>), AppError> {
-    let parcel_id = parcels::add(&state.db, id, body).await?;
-    tracing::info!(order_id = %id, parcel_id = %parcel_id, by = %user.id, "parcel added by staff");
-    Ok((StatusCode::CREATED, Json(admin_order(&state, id).await?)))
+) -> Result<Response, AppError> {
+    let key = headers
+        .get(&IDEMPOTENCY_KEY)
+        .map(|v| v.to_str())
+        .transpose()
+        .map_err(|_| AppError::BadRequest("Idempotency-Key must be ASCII".into()))?;
+    Ok(match parcels::add(&state.db, id, body, key).await? {
+        Added::Created(parcel_id) => {
+            tracing::info!(order_id = %id, parcel_id = %parcel_id, by = %user.id, "parcel added by staff");
+            (StatusCode::CREATED, Json(admin_order(&state, id).await?)).into_response()
+        }
+        // The order as it is now, not as it was: staff act on what they see.
+        Added::Replayed(_) => (
+            StatusCode::CREATED,
+            [(
+                HeaderName::from_static("idempotent-replayed"),
+                HeaderValue::from_static("true"),
+            )],
+            Json(admin_order(&state, id).await?),
+        )
+            .into_response(),
+    })
 }
 
 /// Change a parcel
