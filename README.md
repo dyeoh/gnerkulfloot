@@ -680,7 +680,7 @@ it only happens when staff ask:
 | Endpoint | What |
 |---|---|
 | `GET /v1/admin/orders/{id}/shipment/quotes` | the services you could book for this order's parcels, at cost for them all, cheapest first; `chosen_at_checkout` marks the shopper's pick |
-| `POST /v1/admin/orders/{id}/shipment` | book every parcel not booked yet: `{"service_id"?, "collection_date"?}`. Defaults to the shopper's EasyParcel choice (required if they picked a flat rate) and tomorrow. Returns the order with a shipment per parcel in `shipments` (`parcel_id`, `label_url`: the PDF to print, `tracking_number`, `cost`), and marks it sent once every parcel is booked. Send an `Idempotency-Key` to retry safely. |
+| `POST /v1/admin/orders/{id}/shipment` | book every parcel not booked yet: `{"service_id"?, "collection_date"?}`. Defaults to the shopper's EasyParcel choice (required if they picked a flat rate) and tomorrow. Returns the order with a shipment per parcel in `shipments` (`parcel_id`, `label_url`: the PDF to print, `tracking_number`, `cost`), and marks it sent once every parcel is booked. Send an `Idempotency-Key` to retry safely: a repeat does nothing once every parcel that key tried is booked or pending, and books again any that were refused. |
 | `POST /v1/admin/orders/{id}/shipment/cancel` | cancel every booked parcel: EasyParcel refunds the wallet and the order is paid again. Refused once the courier has it, or 7 days after the collection date. |
 | `POST /v1/admin/orders/{id}/parcels` | add a parcel: `{"kind"?, "packaging_id"?, "name", "size", "weight_g", "contents"?}` |
 | `PATCH` / `DELETE /v1/admin/orders/{id}/parcels/{parcel_id}` | change a parcel that isn't booked (any of those fields; `"packaging_id": null` when it's not one of yours), or remove one that's never been booked |
@@ -707,11 +707,15 @@ Refusals (`easyparcel_rejected` with EasyParcel's reason,
 `insufficient_balance`) can be retried. The worker looks for a lost booking
 among EasyParcel's recent shipments after five minutes (by the shipment id we
 send as its `reference`): found, it's recorded as booked; still missing after
-half an hour, it's marked failed and can be booked again.
+half an hour, it's marked failed and can be booked again. It's only given up
+on in a pass where every recent shipment could be read: one that couldn't
+might be the booking.
 
 **6. Tracking.** The worker asks EasyParcel about booked shipments every half
 hour until they're delivered, returned or cancelled, and records the status
-and its history: the shopper's order shows `shipment.status`, `events` and
+and its history. A shipment EasyParcel says is cancelled is cancelled here
+too and its order goes back to paid, which also covers a cancellation whose
+answer was lost. For the rest: the shopper's order shows `shipment.status`, `events` and
 `delivered_at`. A tracking number assigned after booking is picked up the
 same way, and the shopper is emailed it then.
 

@@ -20,9 +20,10 @@ use crate::{
 
 /// Asked about per pass, at most; EasyParcel's tracking takes up to 100 AWBs.
 const BATCH: i64 = 100;
+const CANCELLED: i32 = 0;
 const DELIVERED: i32 = 5;
 /// Cancelled, delivered, returned: nothing more will happen.
-const FINAL: [i32; 3] = [0, DELIVERED, 6];
+const FINAL: [i32; 3] = [CANCELLED, DELIVERED, 6];
 
 #[derive(Deserialize)]
 struct Tracking {
@@ -202,6 +203,11 @@ impl EasyParcel {
     }
 
     /// Records the latest tracking status and its history. Harmless to repeat.
+    ///
+    /// A shipment EasyParcel says is cancelled is cancelled here too, and its
+    /// order goes back to paid, as [`EasyParcel::cancel`] does. That covers a
+    /// cancellation whose answer was lost: EasyParcel refunded the parcel, and
+    /// without this it would stay `booked` and could never be booked again.
     async fn record_status(
         &self,
         shipment_id: Uuid,
@@ -246,13 +252,27 @@ impl EasyParcel {
             .execute(&mut *tx)
             .await?;
         }
+        if code == CANCELLED {
+            let order_id = sqlx::query_scalar!(
+                "UPDATE shipments SET status = 'cancelled', updated_at = now()
+                 WHERE id = $1 AND status = 'booked' RETURNING order_id",
+                shipment_id
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(order_id) = order_id {
+                super::booking::reopen_if_unsent(&mut tx, order_id).await?;
+                tracing::info!(order_id = %order_id, "EasyParcel says a shipment was cancelled");
+            }
+        }
         tx.commit().await
     }
 
     /// Bookings whose answer was lost stay `booking`. After five minutes, look
     /// for them among EasyParcel's recent shipments, by our shipment's id in
-    /// `reference`. Found: booked. Not found after half an hour: failed, so
-    /// staff can book again.
+    /// `reference`. Found: booked. Not found after half an hour, in a pass
+    /// where every recent shipment could be read: failed, so staff can book
+    /// again.
     async fn resolve_unconfirmed(&self) -> Result<(), EasyParcelError> {
         let stuck = sqlx::query!(
             "UPDATE shipments SET updated_at = now()
@@ -293,9 +313,18 @@ impl EasyParcel {
         .fetch_all(&self.db)
         .await?;
         let mut found = Vec::new();
+        // Whether every unknown shipment could be read. If one couldn't, it may
+        // be the booking we're looking for, so "not found" proves nothing yet.
+        let mut looked_at_all = true;
         for number in numbers.iter().filter(|n| !known.contains(n)) {
-            if let Ok(Some(d)) = self.details(number).await {
-                found.push(d);
+            match self.details(number).await {
+                Ok(Some(d)) => found.push(d),
+                Ok(None) => {}
+                Err(EasyParcelError::Database(e)) => return Err(e.into()),
+                Err(e) => {
+                    tracing::warn!(error = %e, shipment_number = %number, "couldn't read an EasyParcel shipment");
+                    looked_at_all = false;
+                }
             }
         }
         for s in stuck {
@@ -328,7 +357,9 @@ impl EasyParcel {
                     .await?;
                     tracing::info!(order_id = %s.order_id, "found a booking whose answer was lost");
                 }
-                None if OffsetDateTime::now_utc() - s.created_at > time::Duration::minutes(30) => {
+                // Failing a booking lets staff book the parcel again, which pays
+                // for it again. Only do it after a pass that saw everything.
+                None if looked_at_all && OffsetDateTime::now_utc() - s.created_at > time::Duration::minutes(30) => {
                     sqlx::query!(
                         "UPDATE shipments SET status = 'failed', failure = $2, updated_at = now() WHERE id = $1 AND status = 'booking'",
                         s.id,

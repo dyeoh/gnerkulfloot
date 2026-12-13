@@ -305,14 +305,21 @@ impl EasyParcel {
     ) -> Result<(), BookingError> {
         let mut conn = self.db.acquire().await?;
         if let Some(key) = idempotency_key {
-            let seen = sqlx::query_scalar!(
-                "SELECT id FROM shipments WHERE order_id = $1 AND idempotency_key = $2",
+            // Each parcel is judged by its latest attempt with this key. A
+            // refused one doesn't count: the same key sent again (after topping
+            // up the wallet, say) must book it, not report success.
+            let settled = sqlx::query_scalar!(
+                "SELECT bool_and(status <> 'failed') FROM (
+                     SELECT DISTINCT ON (parcel_id) status FROM shipments
+                     WHERE order_id = $1 AND idempotency_key = $2
+                     ORDER BY parcel_id, created_at DESC, id DESC
+                 ) latest",
                 order_id,
                 key
             )
-            .fetch_optional(&mut *conn)
+            .fetch_one(&mut *conn)
             .await?;
-            if seen.is_some() {
+            if settled == Some(true) {
                 // A retry of a booking already made (or being made): nothing more to do.
                 return Ok(());
             }
@@ -569,21 +576,28 @@ impl EasyParcel {
                 None => refused = Some("no answer about the cancellation".into()),
             }
         }
-        sqlx::query!(
-            "UPDATE orders SET status = 'paid', fulfilled_at = NULL, updated_at = now()
-             WHERE id = $1 AND status = 'fulfilled'
-               AND EXISTS (SELECT 1 FROM order_parcels p WHERE p.order_id = $1 AND NOT EXISTS (
-                   SELECT 1 FROM shipments s WHERE s.parcel_id = p.id AND s.status = 'booked'))",
-            order_id
-        )
-        .execute(&mut *tx)
-        .await?;
+        reopen_if_unsent(&mut tx, order_id).await?;
         tx.commit().await?;
         match refused {
             Some(why) => Err(EasyParcelError::Rejected(why).into()),
             None => Ok(()),
         }
     }
+}
+
+/// Puts a sent order back to paid when one of its parcels no longer has a
+/// booked shipment, so staff can book that parcel again.
+pub(super) async fn reopen_if_unsent(conn: &mut sqlx::PgConnection, order_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE orders SET status = 'paid', fulfilled_at = NULL, updated_at = now()
+         WHERE id = $1 AND status = 'fulfilled'
+           AND EXISTS (SELECT 1 FROM order_parcels p WHERE p.order_id = $1 AND NOT EXISTS (
+               SELECT 1 FROM shipments s WHERE s.parcel_id = p.id AND s.status = 'booked'))",
+        order_id
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// EasyParcel's "no" as a booking error: an empty wallet gets its own code.

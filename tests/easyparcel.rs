@@ -51,6 +51,8 @@ struct Books {
     /// Whether cancelling succeeds, and the cancellations received.
     cancel_refused: bool,
     cancel_requests: Vec<Value>,
+    /// When set, asking for a shipment's details fails with HTTP 500.
+    details_down: bool,
     /// The shipments booked here, oldest first.
     parcels: Vec<Parcel>,
 }
@@ -67,6 +69,7 @@ struct Parcel {
 
 fn status_text(code: i32) -> &'static str {
     match code {
+        0 => "Cancelled",
         2 => "To Be Collected",
         3 => "Collected",
         4 => "Delivery In Transit",
@@ -288,6 +291,12 @@ async fn details(
         );
     }
     let b = fake.books.lock().unwrap();
+    if b.details_down {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"status_code": 500, "message": "Server Error"})),
+        );
+    }
     let number = body["shipment_number"].as_str().unwrap_or_default();
     let Some(p) = b.parcels.iter().find(|p| p.number == number) else {
         // As EasyParcel does: HTTP 200, the refusal inside.
@@ -1548,6 +1557,104 @@ async fn a_lost_booking_answer_is_found_or_given_up_on(db: PgPool) {
     assert_eq!(status(other.id.clone()).await, "failed");
     s.fake.books.lock().unwrap().submits = Submits::Booked;
     assert_eq!(book(&s, &other.id, json!({})).await.status, StatusCode::CREATED);
+}
+
+#[sqlx::test]
+async fn a_lost_booking_isnt_given_up_on_while_easyparcel_cant_be_read(db: PgPool) {
+    let s = shop(db.clone(), 5).await;
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+    // EasyParcel booked it, and the answer was lost.
+    s.fake.books.lock().unwrap().submits = Submits::LostAnswer;
+    assert_eq!(book(&s, &order.id, json!({})).await.json["code"], "booking_unconfirmed");
+    let age = || async {
+        sqlx::query!("UPDATE shipments SET updated_at = now() - interval '6 minutes', created_at = now() - interval '31 minutes' WHERE status = 'booking'")
+            .execute(&db)
+            .await
+            .unwrap();
+    };
+    let status = || async {
+        sqlx::query_scalar!("SELECT status FROM shipments ORDER BY created_at DESC LIMIT 1")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+
+    // Half an hour on, the shipment that might be ours can't be read. Giving
+    // up now would let staff book, and pay for, the parcel a second time.
+    age().await;
+    s.fake.books.lock().unwrap().details_down = true;
+    sweep(&s).await;
+    assert_eq!(status().await, "booking", "not proven missing");
+    s.fake.books.lock().unwrap().submits = Submits::Booked;
+    assert_eq!(book(&s, &order.id, json!({})).await.json["code"], "already_booked");
+
+    age().await;
+    s.fake.books.lock().unwrap().details_down = false;
+    sweep(&s).await;
+    assert_eq!(status().await, "booked");
+    assert_eq!(submits(&s).len(), 1, "EasyParcel charged once");
+}
+
+#[sqlx::test]
+async fn the_same_key_books_a_parcel_that_was_refused(db: PgPool) {
+    let s = shop(db, 5).await;
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+    let book_with_key = || async {
+        send_with_headers(
+            &s.app,
+            "POST",
+            &format!("/v1/admin/orders/{}/shipment", order.id),
+            &[
+                ("authorization", &format!("Bearer {}", s.admin)),
+                ("idempotency-key", "one-form"),
+            ],
+            Some(json!({})),
+        )
+        .await
+    };
+
+    s.fake.books.lock().unwrap().submits = Submits::NoCredit;
+    assert_eq!(book_with_key().await.json["code"], "insufficient_balance");
+
+    // The wallet is topped up and staff press Book again on the same form.
+    s.fake.books.lock().unwrap().submits = Submits::Booked;
+    let res = book_with_key().await;
+    assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.json);
+    assert_eq!(res.json["shipments"][0]["status"], "booked", "{:?}", res.json);
+    assert_eq!(submits(&s).len(), 2, "the second press reached EasyParcel");
+
+    // And once booked, the key replays without booking again.
+    assert_eq!(book_with_key().await.status, StatusCode::CREATED);
+    assert_eq!(submits(&s).len(), 2);
+}
+
+#[sqlx::test]
+async fn a_cancellation_whose_answer_was_lost_is_learned_from_tracking(db: PgPool) {
+    let s = shop(db.clone(), 5).await;
+    let order = paid_order(&s, "easyparcel:EP-CS050").await;
+    assert_eq!(book(&s, &order.id, json!({})).await.status, StatusCode::CREATED);
+
+    // EasyParcel cancelled and refunded it, but we never heard: still booked here.
+    progress(&s, "ES-TEST-1", 0, "2026-10-15T09:00:00Z");
+    sqlx::query!("UPDATE shipments SET next_check_at = now()")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(sweep(&s).await, 1);
+
+    let (shipment, order_status) = sqlx::query!(
+        "SELECT s.status AS shipment, o.status AS order_status FROM shipments s JOIN orders o ON o.id = s.order_id"
+    )
+    .fetch_one(&db)
+    .await
+    .map(|r| (r.shipment, r.order_status))
+    .unwrap();
+    assert_eq!((shipment.as_str(), order_status.as_str()), ("cancelled", "paid"));
+    assert_eq!(
+        book(&s, &order.id, json!({})).await.json["shipments"][0]["shipment_number"],
+        "ES-TEST-2",
+        "the parcel can be booked again"
+    );
 }
 
 // --- Switching methods -------------------------------------------------------

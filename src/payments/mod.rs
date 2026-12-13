@@ -469,8 +469,10 @@ async fn settle(conn: &mut PgConnection, order_id: Uuid, via: &str) -> Result<()
 /// for a lapsed order.
 pub async fn mark_paid_manually(db: &PgPool, order_id: Uuid) -> Result<(), PayError> {
     let mut tx = db.begin().await?;
+    // Locked, so two people marking it paid at once can't both get past this
+    // check: the second would be recorded as a second payment to refund.
     let status = sqlx::query_scalar!(
-        r#"SELECT status AS "status: OrderStatus" FROM orders WHERE id = $1"#,
+        r#"SELECT status AS "status: OrderStatus" FROM orders WHERE id = $1 FOR UPDATE"#,
         order_id
     )
     .fetch_optional(&mut *tx)
