@@ -162,7 +162,12 @@ same rules as payments:
   twice. An order is sent once every one of its parcels is booked.
 - **A lost answer is resolved by asking**, never by booking again: the row stays
   `booking` until the sweep finds the shipment at the carrier (by the
-  shipment id sent as its reference) or gives up after half an hour.
+  shipment id sent as its reference) or gives up after half an hour. It only
+  gives up in a pass that read every recent shipment: marking a booking
+  failed lets staff pay for the parcel again, so "not found" has to be proven.
+- **A cancellation is learned from tracking too.** The carrier is called
+  before our row changes, so a lost answer leaves a refunded shipment
+  `booked`; the sweep cancels it when the carrier reports it cancelled.
 - **Webhooks are hints.** EasyParcel doesn't sign them, so one only brings the
   shipment's next check forward; tracking is recorded from the carrier's API.
 

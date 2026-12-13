@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shipments SET status = 'cancelled', updated_at = now()\n                 WHERE id = $1 AND status = 'booked' RETURNING order_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "order_id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "24e48effe063dbe814455c594de7a76cc8d390e0fcdba10e4f838d886dbef44f"
+}

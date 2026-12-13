@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bool_and(status <> 'failed') FROM (\n                     SELECT DISTINCT ON (parcel_id) status FROM shipments\n                     WHERE order_id = $1 AND idempotency_key = $2\n                     ORDER BY parcel_id, created_at DESC, id DESC\n                 ) latest",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bool_and",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b0bab9f9205234dc3699dc64aea86bbec24d96621ea8240435abfda29f22496c"
+}
