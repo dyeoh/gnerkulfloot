@@ -984,13 +984,28 @@ before upgrading. Versions follow [semver](https://semver.org): while we're on
 `0.x`, a minor bump (`0.2` → `0.3`) can contain breaking changes to the API,
 config or database. `gnerkulfloot --version` prints the running version.
 
-### Bare metal with systemd, load balancing, scaling out *(planned)*
+### Kubernetes
+[`deploy/k8s/`](deploy/k8s/) holds plain manifests: a Deployment with the right
+probes, a Service, an autoscaler that runs between 2 and 10 pods on CPU, and a
+budget that keeps one of them through a node drain. Copy `secret.example.yaml`,
+fill it in, then `kubectl apply -k deploy/k8s`.
+
+Two settings stop being optional once there is more than one pod. Storage must
+be `s3`, because the `local` adapter writes to a single pod's filesystem and an
+image uploaded through one pod 404s from the others. And `trusted_proxies` must
+name the pod CIDR, or per-IP rate limiting counts the ingress controller rather
+than the shopper and everyone shares one bucket. Both are set in
+[`deploy/k8s/configmap.yaml`](deploy/k8s/configmap.yaml) with the reasoning
+beside them.
+
+The replica count does not affect correctness: stock is reserved with a
+conditional `UPDATE` inside the order transaction, so two pods racing for the
+last unit still produce exactly one sale. Migrations are safe to run from many
+instances at once.
+
+### Bare metal with systemd *(planned)*
 Coming with the deployment phase: a hardened systemd unit, Caddy and nginx
 load-balancer configs, and a DigitalOcean Load Balancer recipe.
-
-With `s3` image storage every instance is stateless, so you can already run
-several copies against the same database. Migrations are safe to run from many
-instances at once.
 
 ## Development
 

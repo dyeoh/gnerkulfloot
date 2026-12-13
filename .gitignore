@@ -3,3 +3,4 @@
 gnerkulfloot.toml
 /media
 /graphify-out
+/deploy/k8s/secret.yaml
