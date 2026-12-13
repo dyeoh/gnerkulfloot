@@ -29,10 +29,15 @@ pub fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-fn generate_token() -> String {
+/// 32 random bytes, URL-safe: for any single-use secret we store only the hash of.
+pub fn random_token() -> String {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
-    format!("{TOKEN_PREFIX}{}", URL_SAFE_NO_PAD.encode(bytes))
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+fn generate_token() -> String {
+    format!("{TOKEN_PREFIX}{}", random_token())
 }
 
 /// Opens a session for `user_id`, valid for `ttl_hours`.

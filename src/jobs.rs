@@ -15,8 +15,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    auth::verify,
     checkout::orders,
-    config::{CheckoutConfig, ShopConfig},
+    config::{AuthConfig, CheckoutConfig, ShopConfig},
     mail::{self, MailAdapter, OrderEmail},
 };
 
@@ -33,12 +34,16 @@ const MAX_BACKOFF_SECS: f64 = 3600.0;
 pub enum Job {
     /// Sends an order email to the customer.
     OrderEmail { order_id: Uuid, email: OrderEmail },
+    /// Sends a link that confirms the account's email address. The token is
+    /// made when the job runs, so it's never stored in the queue in plain text.
+    VerifyEmail { user_id: Uuid },
 }
 
 impl Job {
     fn kind(&self) -> &'static str {
         match self {
             Job::OrderEmail { .. } => "order_email",
+            Job::VerifyEmail { .. } => "verify_email",
         }
     }
 
@@ -49,6 +54,8 @@ impl Job {
                 "order_email:{order_id}:{}",
                 serde_json::to_value(email).ok()?.as_str()?
             )),
+            // Every resend is meant to send another link.
+            Job::VerifyEmail { .. } => None,
         }
     }
 }
@@ -90,6 +97,7 @@ pub async fn run_due(
     mail: &dyn MailAdapter,
     shop: &ShopConfig,
     checkout: &CheckoutConfig,
+    auth: &AuthConfig,
 ) -> Result<usize, sqlx::Error> {
     let claimed = sqlx::query!(
         "UPDATE jobs SET locked_until = now() + make_interval(secs => $1), attempts = attempts + 1
@@ -113,7 +121,7 @@ pub async fn run_due(
 
     for job in &claimed {
         let outcome = match serde_json::from_value::<Job>(job.payload.clone()) {
-            Ok(parsed) => run(db, mail, shop, checkout, &parsed).await,
+            Ok(parsed) => run(db, mail, shop, checkout, auth, &parsed).await,
             Err(e) => Err(e.into()),
         };
         match outcome {
@@ -158,6 +166,7 @@ async fn run(
     mail: &dyn MailAdapter,
     shop: &ShopConfig,
     checkout: &CheckoutConfig,
+    auth: &AuthConfig,
     job: &Job,
 ) -> Result<(), JobError> {
     match job {
@@ -166,6 +175,29 @@ async fn run(
             let message = mail::render_order_email(*email, &order, &shop.name, checkout.payment_window_minutes)?;
             mail.send(&message).await?;
             tracing::info!(order_id = %order_id, ?email, "order email sent");
+            Ok(())
+        }
+        Job::VerifyEmail { user_id } => {
+            let Some(url) = auth.verify_email_url.as_deref() else {
+                tracing::warn!(user_id = %user_id, "no auth.verify_email_url, so no confirmation email");
+                return Ok(());
+            };
+            let mut conn = db.acquire().await?;
+            let user = sqlx::query!(
+                r#"SELECT email, email_verified_at IS NOT NULL AS "verified!" FROM users WHERE id = $1"#,
+                user_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?;
+            // Deleted, or confirmed since this was queued.
+            let Some(user) = user.filter(|u| !u.verified) else {
+                return Ok(());
+            };
+            let token = verify::issue(&mut conn, *user_id, &user.email, auth.verify_email_ttl_hours).await?;
+            let link = url.replace("{token}", &token);
+            let message = mail::render_verify_email(&user.email, &link, &shop.name, auth.verify_email_ttl_hours)?;
+            mail.send(&message).await?;
+            tracing::info!(user_id = %user_id, "confirmation email sent");
             Ok(())
         }
     }
@@ -202,5 +234,16 @@ mod tests {
             email: OrderEmail::Placed,
         };
         assert_ne!(placed.dedupe_key(), job.dedupe_key());
+    }
+
+    #[test]
+    fn verify_emails_are_never_deduplicated() {
+        let job = Job::VerifyEmail {
+            user_id: Uuid::from_u128(2),
+        };
+        let json = serde_json::to_value(&job).unwrap();
+        assert_eq!(json["kind"], "verify_email");
+        assert_eq!(serde_json::from_value::<Job>(json).unwrap(), job);
+        assert_eq!(job.dedupe_key(), None, "each resend sends a new link");
     }
 }

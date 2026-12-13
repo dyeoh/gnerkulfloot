@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.user_id, v.expires_at, v.email = u.email AS \"current!\"\n           FROM email_verifications v JOIN users u ON u.id = v.user_id\n           WHERE v.token_hash = $1\n           FOR UPDATE OF v",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "expires_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "current!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "fd5abc0bd600df3c460e7fe4a318706cf5193f606c2e6cdb2d819a0363d2f52c"
+}

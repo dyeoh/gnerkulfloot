@@ -70,6 +70,7 @@ in structure.
 | Payments             | `PaymentAdapter`      | `Hitpay` (more gateways, or TnG direct, later) |
 | Shipping             | `ShippingAdapter`     | `FlatRate`, `EasyParcel`                   |
 | Mail                 | `MailAdapter`         | `Smtp`, `Log` (dev/tests)                  |
+| Sign-in              | `SignInAdapter`       | `Oidc` (any OpenID Connect issuer; Apple is `Oidc` with a signed client secret), `Github` |
 
 Two deliberate exceptions:
 
@@ -167,6 +168,19 @@ editing a rule later never changes past orders.
   links are signed.
 - First-time setup uses a one-time token and switches itself off permanently once
   an admin exists.
+- "Sign in with …" (`auth::sign_in`) uses `state` (single-use, hashed in the
+  database), PKCE and a `nonce`. ID tokens are checked for signature (asymmetric
+  algorithms only), issuer, audience, expiry and nonce. The browser only ever
+  carries a one-time, two-minute `code` back to the storefront, never a session
+  token. `return_to` must be on an origin in `server.cors_origins`, so sign-ins
+  can't be bounced to other sites. A provider login is linked to an existing
+  account by email **only** when the provider says the email is verified.
+- Customer accounts are off by default (`auth.customer_accounts`): customers
+  can't register, log in or use old sessions until a shop turns them on.
+- Guest orders join an account by email **only** once that email is verified:
+  by a confirmation link (`auth::verify`, hashed single-use token with an
+  expiry) or by a provider that says it's verified. Registering with a
+  password proves nothing about the address.
 
 ---
 

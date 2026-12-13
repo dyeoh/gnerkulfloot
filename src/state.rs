@@ -7,6 +7,7 @@ use std::sync::Arc;
 use sqlx::PgPool;
 
 use crate::{
+    auth::sign_in::{self, SignInAdapters},
     checkout::Pricing,
     config::Config,
     mail::{self, MailAdapter},
@@ -28,6 +29,8 @@ pub struct AppState {
     pub payments: Option<Arc<dyn PaymentAdapter>>,
     /// Order and account emails.
     pub mail: Arc<dyn MailAdapter>,
+    /// "Sign in with …" options by id; empty when none are configured.
+    pub sign_in: Arc<SignInAdapters>,
 }
 
 impl AppState {
@@ -43,6 +46,7 @@ impl AppState {
         let shipping = shipping::from_config(&config.shipping.adapters, &db).into();
         let payments = payments::from_config(&config.payments);
         let mail = mail::from_config(&config.mail.transactional)?;
+        let sign_in = Arc::new(sign_in::from_config(&config)?);
         Ok(Self {
             db,
             config: Arc::new(config),
@@ -51,6 +55,7 @@ impl AppState {
             shipping,
             payments,
             mail,
+            sign_in,
         })
     }
 

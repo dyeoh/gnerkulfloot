@@ -25,7 +25,7 @@ pub async fn run(state: AppState) {
     let mut polls: u32 = 0;
     loop {
         tick.tick().await;
-        if polls % SWEEP_EVERY == 0 {
+        if polls.is_multiple_of(SWEEP_EVERY) {
             run_once(&state).await;
         } else {
             run_jobs(&state).await;
@@ -37,7 +37,15 @@ pub async fn run(state: AppState) {
 /// Runs the jobs that are due, until none are left.
 pub async fn run_jobs(state: &AppState) {
     loop {
-        match jobs::run_due(&state.db, &*state.mail, &state.config.shop, &state.config.checkout).await {
+        match jobs::run_due(
+            &state.db,
+            &*state.mail,
+            &state.config.shop,
+            &state.config.checkout,
+            &state.config.auth,
+        )
+        .await
+        {
             Ok(0) => return,
             Ok(_) => continue,
             Err(e) => {
@@ -65,6 +73,21 @@ pub async fn run_once(state: &AppState) {
         .await
     {
         tracing::error!(error = %e, "purging expired sessions failed");
+    }
+    if let Err(e) = sqlx::query!(
+        "WITH a AS (DELETE FROM sign_in_attempts WHERE expires_at < now())
+         DELETE FROM sign_in_codes WHERE expires_at < now()"
+    )
+    .execute(&state.db)
+    .await
+    {
+        tracing::error!(error = %e, "purging expired sign-ins failed");
+    }
+    if let Err(e) = sqlx::query!("DELETE FROM email_verifications WHERE expires_at < now()")
+        .execute(&state.db)
+        .await
+    {
+        tracing::error!(error = %e, "purging expired email confirmations failed");
     }
     if let Err(e) = sqlx::query!(
         "DELETE FROM idempotency_keys WHERE created_at < now() - make_interval(hours => $1)",

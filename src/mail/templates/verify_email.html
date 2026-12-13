@@ -1,0 +1,14 @@
+<!doctype html>
+<html>
+<body style="margin:0;padding:24px;background:#f6f6f6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#222">
+  <div style="max-width:560px;margin:0 auto;background:#fff;border-radius:8px;padding:24px">
+    <p>Hi,</p>
+    <p>Please confirm that this is your email address.</p>
+    <p><a href="{{ link }}" style="display:inline-block;padding:10px 16px;background:#222;color:#fff;border-radius:6px;text-decoration:none">Confirm my email</a></p>
+    <p>This link works for {{ valid_for }}. Once you've confirmed, any orders you placed with this address before you had an account will show up in it.</p>
+    <p style="color:#666;font-size:14px">If the button doesn't work, copy this link into your browser:<br>{{ link }}</p>
+    <p>If you didn't create an account at {{ shop }}, you can ignore this email.</p>
+    <p>{{ shop }}</p>
+  </div>
+</body>
+</html>

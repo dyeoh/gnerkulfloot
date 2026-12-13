@@ -13,6 +13,7 @@ migrate_on_start = true
 # X-Forwarded-For header is trusted for the client IP; nobody else's is.
 trusted_proxies = []           # e.g. ["10.0.0.0/8"] for a DigitalOcean VPC
 api_docs = true                # serve /openapi.json and the /docs reference
+# public_url = "https://api.example.com"   # where browsers reach the API; needed for sign-in with Google etc.
 
 [database]
 url = "postgres://gnerkulfloot:gnerkulfloot@localhost:5432/gnerkulfloot"
@@ -27,6 +28,39 @@ session_ttl_hours = 720        # logins last 30 days
 min_password_length = 10
 max_failed_logins = 5          # wrong passwords in a row before the account is locked…
 lockout_minutes = 15           # …for this long
+customer_accounts = false      # true lets shoppers register and log in; false = guest checkout only
+# The storefront page that confirms a customer's email; {token} is replaced.
+# Until they confirm, guest orders placed with that email stay out of the account.
+# verify_email_url = "https://shop.example.com/account/verify/?token={token}"
+verify_email_ttl_hours = 24    # how long a confirmation link works
+
+# "Sign in with …" options, each under a name of your choosing that appears in
+# URLs. None by default. Providers send people back to
+# <server.public_url>/v1/auth/sign-in/<name>/callback; register that with them.
+# See the README for setting up each one.
+#
+# [auth.sign_in_with.google]
+# adapter = "oidc"             # any OpenID Connect provider: Google, Microsoft, Keycloak…
+# name = "Google"              # shown on the button
+# issuer = "https://accounts.google.com"
+# client_id = "..."
+# client_secret = "..."
+#
+# [auth.sign_in_with.apple]
+# adapter = "apple"
+# client_id = "com.example.shop.web"   # the Services ID
+# team_id = "..."
+# key_id = "..."
+# private_key = """
+# -----BEGIN PRIVATE KEY-----
+# ...
+# -----END PRIVATE KEY-----
+# """
+#
+# [auth.sign_in_with.github]
+# adapter = "github"
+# client_id = "..."
+# client_secret = "..."
 
 [setup]
 # token = "..."                # fixed first-time setup token; leave unset to generate one

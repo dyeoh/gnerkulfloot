@@ -1,0 +1,12 @@
+Hi,
+
+Please confirm that this is your email address by opening this link:
+
+{{ link }}
+
+This link works for {{ valid_for }}. Once you've confirmed, any orders you
+placed with this address before you had an account will show up in it.
+
+If you didn't create an account at {{ shop }}, you can ignore this email.
+
+{{ shop }}

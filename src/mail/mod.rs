@@ -14,7 +14,7 @@ use async_trait::async_trait;
 
 pub use log::Log;
 pub use smtp::Smtp;
-pub use templates::{OrderEmail, render_order_email};
+pub use templates::{OrderEmail, render_order_email, render_verify_email};
 
 use crate::config::MailTransportConfig;
 

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT subject FROM user_identities WHERE provider = 'github'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0269be173dcf6a1129a9f09e6a3a421a4252f99eb64ef2f0fe5a7be6ca9ca295"
+}
