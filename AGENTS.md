@@ -492,18 +492,45 @@ How a commit moves the version:
 
 This is why commit types matter: a `feat` written as `chore` never ships in a
 release, and a breaking change without `!` gets a version that lies about it.
-CI lints every commit on a pull request against Conventional Commits
-(`.commitlintrc.json`). Config lives in `release-plz.toml`, workflows in
-`.github/workflows/`.
+CI lints every commit on a pull request, and the pull request's title,
+against Conventional Commits (`.commitlintrc.json`). The title matters most:
+`main` only takes squash merges, and a squash merge's commit message is the
+title. Config lives in `release-plz.toml`, workflows in `.github/workflows/`.
 
 ## 6. Before you commit
 
+Once per clone, turn on the git hooks (needs [just](https://just.systems)):
+
 ```sh
-cargo fmt
-cargo clippy --all-targets -- -D warnings
-cargo sqlx prepare --check   # only if queries changed
-cargo test
+just setup   # hooks in .githooks/, and pull/merge refuse to make merge commits
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same checks on every pull request and
-on `main`, against a fresh Postgres.
+Before pushing, run what CI runs:
+
+```sh
+just check   # fmt, clippy, migrate, sqlx prepare --check, test, cargo deny
+```
+
+`just check` migrates the database `DATABASE_URL` points at, as CI does, so
+point it at a scratch database. CI (`.github/workflows/ci.yml`) runs the same
+checks on every pull request and on `main`, against a fresh Postgres.
+
+The `commit-msg` hook runs commitlint through `npx` (pinned in
+`scripts/commitlint.sh`), so it needs Node.js but no global install. Don't
+skip hooks with `--no-verify`: CI runs the same checks and will refuse the
+pull request anyway.
+
+### Rules and what enforces them
+
+| Rule | Enforced by | Configured in |
+|---|---|---|
+| Code is formatted | `cargo fmt --check` (CI `check`, `just check`) | `rustfmt.toml` |
+| No clippy warnings | `cargo clippy --all-targets -- -D warnings` (CI `check`, `just check`) | `.github/workflows/ci.yml`, `justfile` |
+| `.sqlx/` matches the queries | `cargo sqlx prepare --check` (CI `check`, `just check`) | `.sqlx/` |
+| Tests pass | `cargo test` (CI `check`, `just check`) | `tests/`, `#[cfg(test)]` |
+| No known-vulnerable or unmaintained crates, allowed licences only, crates.io only | `cargo deny check` (CI `deny`, `just check`) | `deny.toml` |
+| Commit messages are Conventional Commits | `commit-msg` hook; CI `commitlint` | `.commitlintrc.json`, `scripts/commitlint.sh` |
+| PR titles are Conventional Commits (they become the commit on `main`) | CI `commitlint` | `.github/workflows/commitlint.yml` |
+| No merge commits; history stays linear | `pre-push` hook; `pull.ff`/`merge.ff=only` from `just setup`; GitHub ruleset (linear history, squash merges) | `.githooks/pre-push`, `justfile`, GitHub settings |
+| `main` changes only by pull request, after `check` and `commitlint` pass | `pre-push` hook; GitHub ruleset (PR required, required checks) | `.githooks/pre-push`, GitHub settings |
+| Version and `CHANGELOG.md` come from commits | release-plz | `release-plz.toml`, `.github/workflows/release.yml` |

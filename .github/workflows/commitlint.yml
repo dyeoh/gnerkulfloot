@@ -4,6 +4,8 @@ name: Commit lint
 
 on:
   pull_request:
+    # edited: re-check when only the title changes.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -18,3 +20,12 @@ jobs:
           fetch-depth: 0
 
       - uses: wagoid/commitlint-github-action@v6
+
+      # Squash merges make the pull request title the commit on main, so it
+      # has to pass the same rules. The title reaches the script through an
+      # env var: an expression written into the script itself would let a
+      # crafted title run commands.
+      - name: Lint the pull request title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$PR_TITLE" | scripts/commitlint.sh

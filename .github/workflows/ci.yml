@@ -63,3 +63,12 @@ jobs:
 
       - name: Test
         run: cargo test
+
+  # Advisories, licences, banned and duplicate crates, and where crates may
+  # come from, as configured in deny.toml.
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: EmbarkStudios/cargo-deny-action@v2

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Release versions are computed from commit messages (release-plz), and CI
+# fails a pull request with any commit that isn't a Conventional Commit.
+# Checking here catches a bad message while it is still cheap to fix.
+exec "$(git rev-parse --show-toplevel)/scripts/commitlint.sh" "$1"
