@@ -3,7 +3,7 @@ name = "gnerkulfloot"
 version = "0.1.2"
 publish = false
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 description = "Headless shop backend"
 license = "MIT"
 

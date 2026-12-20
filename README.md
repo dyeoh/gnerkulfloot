@@ -1016,7 +1016,7 @@ load-balancer configs, and a DigitalOcean Load Balancer recipe.
 
 ## Development
 
-You need Rust (stable) and Docker.
+You need Rust 1.95 or newer (`rust-version` in Cargo.toml) and Docker.
 
 ```sh
 # A throwaway Postgres for tests
