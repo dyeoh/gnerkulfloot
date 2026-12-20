@@ -421,7 +421,7 @@ async fn id_tokens_are_checked(db: PgPool) {
         jsonwebtoken::encode(
             &Header::new(Algorithm::HS256),
             &claims,
-            &EncodingKey::from_secret(CLIENT_SECRET.as_bytes()),
+            &EncodingKey::from_secret(CLIENT_SECRET.as_bytes()).unwrap(),
         )
         .unwrap()
     };

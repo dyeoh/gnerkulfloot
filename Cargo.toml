@@ -46,7 +46,7 @@ webp = { version = "0.3", default-features = false }
 utoipa = { version = "5", features = ["axum_extras", "uuid", "time"] }
 utoipa-axum = "0.2"
 utoipa-scalar = { version = "0.3", features = ["axum"] }
-jsonwebtoken = { version = "11", features = ["rust_crypto"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 aes-gcm = "0.11"
 binpack-3d = "0.1.0"
 
