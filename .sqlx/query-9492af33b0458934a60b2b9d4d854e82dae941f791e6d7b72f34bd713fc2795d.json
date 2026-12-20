@@ -6,7 +6,13 @@
       {
         "ordinal": 0,
         "name": "stock_available",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "stock_available"
+          }
+        }
       }
     ],
     "parameters": {

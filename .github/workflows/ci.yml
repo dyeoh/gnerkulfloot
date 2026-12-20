@@ -44,7 +44,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: sqlx-cli@0.8.6
+          tool: sqlx-cli@0.9.1
 
       - name: Format
         run: cargo fmt --check

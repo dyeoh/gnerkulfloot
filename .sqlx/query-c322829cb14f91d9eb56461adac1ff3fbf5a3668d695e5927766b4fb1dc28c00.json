@@ -6,107 +6,233 @@
       {
         "ordinal": 0,
         "name": "id",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "parcel_id",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "parcel_id"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "adapter",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "adapter"
+          }
+        }
       },
       {
         "ordinal": 3,
         "name": "status: ShipmentStatus",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "status"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "service_id",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "service_id"
+          }
+        }
       },
       {
         "ordinal": 5,
         "name": "service_name",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "service_name"
+          }
+        }
       },
       {
         "ordinal": 6,
         "name": "courier_name",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "courier_name"
+          }
+        }
       },
       {
         "ordinal": 7,
         "name": "failure",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "failure"
+          }
+        }
       },
       {
         "ordinal": 8,
         "name": "shipment_number",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "shipment_number"
+          }
+        }
       },
       {
         "ordinal": 9,
         "name": "awb_number",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "awb_number"
+          }
+        }
       },
       {
         "ordinal": 10,
         "name": "awb_url",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "awb_url"
+          }
+        }
       },
       {
         "ordinal": 11,
         "name": "tracking_url",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "tracking_url"
+          }
+        }
       },
       {
         "ordinal": 12,
         "name": "cost_amount",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "cost_amount"
+          }
+        }
       },
       {
         "ordinal": 13,
         "name": "cost_currency",
-        "type_info": "Bpchar"
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "cost_currency"
+          }
+        }
       },
       {
         "ordinal": 14,
         "name": "collection_date",
-        "type_info": "Date"
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "collection_date"
+          }
+        }
       },
       {
         "ordinal": 15,
         "name": "tracking_status_code",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "tracking_status_code"
+          }
+        }
       },
       {
         "ordinal": 16,
         "name": "tracking_status",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "tracking_status"
+          }
+        }
       },
       {
         "ordinal": 17,
         "name": "delivered_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "delivered_at"
+          }
+        }
       },
       {
         "ordinal": 18,
         "name": "booked_by?",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "email"
+          }
+        }
       },
       {
         "ordinal": 19,
         "name": "booked_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "booked_at"
+          }
+        }
       },
       {
         "ordinal": 20,
         "name": "created_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shipments",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {
