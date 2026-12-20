@@ -8,7 +8,7 @@
 
 use async_trait::async_trait;
 use axum::http::HeaderMap;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use iso_currency::Currency;
 use serde::Deserialize;
 use serde_json::Value;
