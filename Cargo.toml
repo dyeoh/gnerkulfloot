@@ -9,7 +9,7 @@ license = "MIT"
 
 [dependencies]
 anyhow = "1"
-argon2 = "0.5"
+argon2 = "0.6"
 async-trait = "0.1"
 axum = "0.8"
 base64 = "0.22"
@@ -17,6 +17,9 @@ bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
 dashmap = "6"
 figment = { version = "0.10", features = ["toml", "env"] }
+# Session, setup and order tokens: straight from the OS, as the crypto crates
+# no longer re-export an RNG we could borrow.
+getrandom = "0.4"
 ipnet = { version = "2", features = ["serde"] }
 hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "rayon"] }

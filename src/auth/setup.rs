@@ -9,7 +9,6 @@
 //! The token lives in the `settings` table, so every instance prints the same
 //! one and any of them can accept it.
 
-use argon2::password_hash::rand_core::{OsRng, RngCore};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
@@ -39,7 +38,7 @@ pub async fn token(db: &PgPool, cfg: &SetupConfig) -> Result<Option<String>, sql
         return Ok(Some(token.clone()));
     }
     let mut bytes = [0u8; 24];
-    OsRng.fill_bytes(&mut bytes);
+    getrandom::fill(&mut bytes).expect("the OS random number generator is available");
     // ON CONFLICT keeps whichever token was stored first, so instances starting
     // at the same time all end up printing the same one.
     sqlx::query!(

@@ -1,6 +1,5 @@
 //! Placing, viewing, cancelling and expiring orders.
 
-use argon2::password_hash::rand_core::{OsRng, RngCore};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
@@ -266,7 +265,7 @@ pub async fn place(
     inventory::hold(&mut tx, &lines).await?;
 
     let mut token_bytes = [0u8; 24];
-    OsRng.fill_bytes(&mut token_bytes);
+    getrandom::fill(&mut token_bytes).expect("the OS random number generator is available");
     let access_token = format!("ord_{}", URL_SAFE_NO_PAD.encode(token_bytes));
     let id = Uuid::now_v7();
     let expires_at = OffsetDateTime::now_utc() + Duration::minutes(pricing.checkout.payment_window_minutes);
