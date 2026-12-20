@@ -1027,7 +1027,13 @@ cargo install sqlx-cli --version ^0.9 --no-default-features --features postgres,
 sqlx migrate run                             # compile-time query checks need the schema
 cargo test                                   # each DB test gets its own fresh database
 cargo fmt && cargo clippy --all-targets -- -D warnings
+
+just setup                                   # once: git hooks, no merge commits
+just check                                   # everything CI checks, before you push
 ```
+
+`just` is [just](https://just.systems); the hooks and the checks are
+described in [AGENTS.md](AGENTS.md#6-before-you-commit).
 
 After adding or changing a SQL query, run `cargo sqlx prepare -- --all-targets`
 and commit the `.sqlx/` folder. That's what lets Docker builds check queries
