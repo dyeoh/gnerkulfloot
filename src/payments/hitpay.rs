@@ -232,6 +232,29 @@ mod tests {
         assert_eq!(a.verify_webhook(&headers(&good, Some("payout")), body).unwrap(), None);
     }
 
+    /// A signature computed independently (`openssl dgst -sha256 -hmac`), the
+    /// way HitPay signs. Pinned so a crypto bump that changes how we compute or
+    /// compare the HMAC fails here instead of rejecting every real webhook.
+    #[test]
+    fn known_hitpay_signature_still_verifies() {
+        let a = Hitpay::new(HitpayConfig {
+            api_key: "key".into(),
+            webhook_salt: "fixture-salt".into(),
+            sandbox: true,
+            payment_methods: vec![],
+            return_url: None,
+            api_base: None,
+        });
+        let body = br#"{"id":"pr_fixture","status":"completed"}"#;
+        let signature = "7ad0dad0ff06e44d633d6f83f1dfb96144c4d0c188bc5f8ed711ff145b374f27";
+        assert_eq!(
+            a.verify_webhook(&headers(signature, Some("payment_request")), body)
+                .unwrap()
+                .as_deref(),
+            Some("pr_fixture")
+        );
+    }
+
     #[test]
     fn parses_amounts_in_both_shapes() {
         assert_eq!(parse_amount(&Value::from("29.20"), Currency::MYR).unwrap().amount, 2920);

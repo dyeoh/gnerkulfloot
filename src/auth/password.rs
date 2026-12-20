@@ -78,6 +78,19 @@ mod tests {
         assert!(!verify("wrong horse battery".into(), Some(h)).await);
     }
 
+    /// Hashed by this module with argon2 0.5.3's defaults (argon2id v19,
+    /// m=19456, t=2, p=1). Kept verbatim because accounts in the database hold
+    /// hashes like it: a dependency bump that stops verifying it would lock
+    /// every existing user out.
+    const STORED_HASH: &str =
+        "$argon2id$v=19$m=19456,t=2,p=1$WYHQafjqgXYr4xJZHFUAEQ$XwJ56OTEPcW4KVs3JoivYnV/PwHO0c3dH4KnjwRf3eY";
+
+    #[tokio::test]
+    async fn hashes_already_stored_still_verify() {
+        assert!(verify("correct horse battery staple".into(), Some(STORED_HASH.into())).await);
+        assert!(!verify("correct horse battery stapler".into(), Some(STORED_HASH.into())).await);
+    }
+
     #[tokio::test]
     async fn missing_hash_never_verifies() {
         assert!(!verify("anything".into(), None).await);

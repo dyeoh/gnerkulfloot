@@ -78,3 +78,20 @@ pub async fn revoke(db: &PgPool, token: &str) -> Result<(), sqlx::Error> {
         .await?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sessions are looked up by this hash, so if a dependency bump changed it
+    /// every signed-in user would be logged out. The expected value is
+    /// `printf %s gnk_fixture-token | shasum -a 256`.
+    #[test]
+    fn token_hash_is_plain_sha256() {
+        let hex: String = hash_token("gnk_fixture-token")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, "6ceb58dd12319204a19605c0010a88f29c2277d6b24abd4b521f197fc53279e8");
+    }
+}
