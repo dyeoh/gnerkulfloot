@@ -3,7 +3,9 @@
 //! with a carrier on its own. Until a parcel is booked, staff can change it,
 //! add another or take one away: what's packed on the day wins.
 
+use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -14,11 +16,13 @@ use super::{
 };
 use crate::{
     catalog::{double_option, require_name},
-    error::DataError,
+    error::{AppError, DataError},
 };
 
 /// Heavier than any courier takes; anything more is a typo.
 const MAX_WEIGHT_G: i32 = 1_000_000;
+/// Where added parcels' `Idempotency-Key`s live in `idempotency_keys`.
+const IDEMPOTENCY_SCOPE: &str = "order_parcels";
 
 /// One of an order's parcels, with its booked shipment once there is one.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
@@ -97,8 +101,10 @@ pub async fn for_order(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<Or
         .collect())
 }
 
-/// A parcel staff add to an order.
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
+/// A parcel staff add to an order. With an `Idempotency-Key` it's hashed to
+/// recognise a repeat of the same request, so field order matters only to
+/// that hash.
+#[derive(Debug, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct NewParcel {
     /// Defaults to `box`.
     #[serde(default)]
@@ -216,13 +222,101 @@ fn packaging_missing(e: sqlx::Error) -> DataError {
     }
 }
 
+/// Whether [`add`] added a parcel, or was a repeat of a request that already
+/// had. Either way it holds that parcel's id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Added {
+    Created(Uuid),
+    Replayed(Uuid),
+}
+
+/// Why [`add`] refused.
+#[derive(Debug, thiserror::Error)]
+pub enum AddError {
+    #[error(transparent)]
+    Data(#[from] DataError),
+    #[error("this Idempotency-Key was already used for a different request")]
+    IdempotencyMismatch,
+}
+
+impl From<sqlx::Error> for AddError {
+    fn from(e: sqlx::Error) -> Self {
+        AddError::Data(e.into())
+    }
+}
+
+impl From<AddError> for AppError {
+    fn from(err: AddError) -> Self {
+        match err {
+            AddError::Data(e) => e.into(),
+            // The same answer a reused key gets when placing an order.
+            AddError::IdempotencyMismatch => AppError::Rejected {
+                status: StatusCode::UNPROCESSABLE_ENTITY,
+                detail: err.to_string(),
+                extra: serde_json::json!({"code": "idempotency_key_reused"})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+            },
+        }
+    }
+}
+
+/// The parcel an earlier request with this key added, if there was one.
+///
+/// # Errors
+/// `IdempotencyMismatch` if the key was used for a different request.
+async fn find_replay(conn: &mut PgConnection, key: &str, request_hash: &[u8]) -> Result<Option<Uuid>, AddError> {
+    let prior = sqlx::query!(
+        "SELECT request_hash, response_body FROM idempotency_keys WHERE scope = $1 AND key = $2",
+        IDEMPOTENCY_SCOPE,
+        key
+    )
+    .fetch_optional(conn)
+    .await?;
+    match prior {
+        None => Ok(None),
+        Some(p) if p.request_hash != request_hash => Err(AddError::IdempotencyMismatch),
+        // Written by `add` only, so always a parcel id.
+        Some(p) => Ok(Some(
+            serde_json::from_value(p.response_body).map_err(|e| sqlx::Error::Decode(e.into()))?,
+        )),
+    }
+}
+
 /// Adds a parcel to an order that hasn't been sent.
+///
+/// With an `idempotency_key`, a repeat of the same request adds nothing and
+/// returns the parcel the first one added, even when both arrive at once or
+/// the order has been sent since. Without one, every call adds a parcel.
 ///
 /// # Errors
 /// `NotFound` for an unknown order, `Conflict` once it's sent, `InvalidInput`
-/// for a bad size or weight, or contents not on the order.
-pub async fn add(db: &PgPool, order_id: Uuid, new: NewParcel) -> Result<Uuid, DataError> {
+/// for a bad size or weight, contents not on the order or an unusable key,
+/// `IdempotencyMismatch` when a key is reused for a different parcel or order.
+pub async fn add(
+    db: &PgPool,
+    order_id: Uuid,
+    new: NewParcel,
+    idempotency_key: Option<&str>,
+) -> Result<Added, AddError> {
+    if let Some(key) = idempotency_key
+        && (key.is_empty() || key.len() > 255 || !key.is_ascii())
+    {
+        return Err(invalid("Idempotency-Key must be 1–255 ASCII characters").into());
+    }
+    // The order is part of the request: a key can't be replayed onto another.
+    let request_hash =
+        Sha256::digest(serde_json::to_vec(&(order_id, &new)).expect("parcel request serializes")).to_vec();
+
     let mut tx = db.begin().await?;
+    // Before the order's status is checked: a retry whose first try worked
+    // gets that answer even if the order was sent in between.
+    if let Some(key) = idempotency_key
+        && let Some(id) = find_replay(&mut tx, key, &request_hash).await?
+    {
+        return Ok(Added::Replayed(id));
+    }
     lock_order(&mut tx, order_id).await?;
     let parcel = checked(
         &mut tx,
@@ -238,6 +332,26 @@ pub async fn add(db: &PgPool, order_id: Uuid, new: NewParcel) -> Result<Uuid, Da
     )
     .await?;
     let id = Uuid::now_v7();
+    if let Some(key) = idempotency_key {
+        // Claimed in the transaction that adds the parcel, so the key exists
+        // exactly when the parcel does. If another request with this key is
+        // in flight, this insert waits for it to finish, then finds its
+        // committed row and replays it.
+        let claimed = sqlx::query_scalar!(
+            "INSERT INTO idempotency_keys (scope, key, request_hash, response_body)
+             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING key",
+            IDEMPOTENCY_SCOPE,
+            key,
+            request_hash,
+            serde_json::json!(id),
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if claimed.is_none() {
+            let replay = find_replay(&mut tx, key, &request_hash).await?;
+            return Ok(Added::Replayed(replay.ok_or(AddError::IdempotencyMismatch)?));
+        }
+    }
     sqlx::query!(
         "INSERT INTO order_parcels (id, order_id, position, kind, packaging_id, name, length_mm, width_mm, height_mm,
                                     weight_g, contents)
@@ -258,7 +372,7 @@ pub async fn add(db: &PgPool, order_id: Uuid, new: NewParcel) -> Result<Uuid, Da
     .await
     .map_err(packaging_missing)?;
     tx.commit().await?;
-    Ok(id)
+    Ok(Added::Created(id))
 }
 
 /// Changes a parcel that isn't booked.
