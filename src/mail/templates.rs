@@ -91,13 +91,13 @@ pub fn render_order_email(
         .collect();
     let ctx = context! {
         shop,
-        name => a.name,
+        name => a.name.as_str(),
         number => order.number,
         lines,
         subtotal => order.subtotal.to_string(),
-        shipping_name => order.shipping.name,
+        shipping_name => order.shipping.name.as_str(),
         shipping => order.shipping.price.to_string(),
-        tax_name => order.tax.name,
+        tax_name => order.tax.name.as_str(),
         tax => order.tax.amount.to_string(),
         tax_included => order.tax.prices_include_tax,
         total => order.total.to_string(),
@@ -113,9 +113,9 @@ pub fn render_order_email(
         tracking_url => order.shipment.as_ref().and_then(|s| s.tracking_url.clone()),
         // Every booked parcel, when it's more than one.
         parcels => order.parcels.iter().filter_map(|p| p.shipment.as_ref()).map(|s| context! {
-            courier => s.courier,
-            tracking_number => s.tracking_number,
-            tracking_url => s.tracking_url,
+            courier => s.courier.as_str(),
+            tracking_number => s.tracking_number.clone(),
+            tracking_url => s.tracking_url.clone(),
         }).collect::<Vec<_>>(),
         awaiting_payment => order.status == OrderStatus::PendingPayment,
         pay_within => duration_words(payment_window_minutes),
