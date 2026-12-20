@@ -118,6 +118,7 @@ from = "Kuih Shop <orders@example.com>"
 # username = "orders@example.com"
 # password = "..."               # or GNK__MAIL__TRANSACTIONAL__PASSWORD
 # reply_to = "hello@example.com"
+# timeout_secs = 30              # give up on a send (and retry it later) if the server takes longer
 
 [storage]
 # Where uploaded images go. "local" (a folder, served at /media) or "s3" (any

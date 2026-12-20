@@ -914,7 +914,14 @@ username = "orders@example.com"
 password = "..."                  # better: GNK__MAIL__TRANSACTIONAL__PASSWORD
 from = "Kuih Shop <orders@example.com>"
 reply_to = "hello@example.com"    # optional
+timeout_secs = 30                 # optional; 30 unless you change it
 ```
+
+A send that takes longer than `timeout_secs` (connecting included) is given
+up on and retried like any other failure, so a mail server that stops
+answering can't hold up the emails queued behind it. The server may have
+accepted the email just before it went quiet, so a retry can, rarely, deliver
+it twice.
 
 If the `[mail.transactional]` section is there but `adapter` is missing, the
 app refuses to start. That way a typo can't silently stop customer emails.

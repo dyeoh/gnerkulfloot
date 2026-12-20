@@ -488,6 +488,10 @@ pub enum MailTransportConfig {
         /// e.g. `"Kuih Shop <orders@example.com>"`.
         from: String,
         reply_to: Option<String>,
+        /// How long one email may take to send, connecting included, before
+        /// it counts as failed and is retried.
+        #[serde(default = "default_smtp_timeout_secs")]
+        timeout_secs: u64,
     },
 }
 
@@ -509,6 +513,10 @@ fn default_from() -> String {
 
 fn default_smtp_port() -> u16 {
     587
+}
+
+fn default_smtp_timeout_secs() -> u64 {
+    30
 }
 
 impl Default for MailTransportConfig {
