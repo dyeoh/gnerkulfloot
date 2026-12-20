@@ -8,7 +8,7 @@ use std::{path::PathBuf, sync::Arc};
 use anyhow::Context;
 use bytes::Bytes;
 use object_store::{
-    Attribute, AttributeValue, Attributes, ObjectStore, PutOptions, PutPayload, aws::AmazonS3Builder,
+    Attribute, AttributeValue, Attributes, ObjectStore, ObjectStoreExt, PutOptions, PutPayload, aws::AmazonS3Builder,
     local::LocalFileSystem, path::Path as ObjectPath,
 };
 

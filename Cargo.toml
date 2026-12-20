@@ -26,7 +26,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 iso_currency = { version = "0.7", features = ["with-serde"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
 minijinja = "3"
-object_store = { version = "0.12", features = ["aws"] }
+object_store = { version = "0.14", features = ["aws"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls"] }
 rpassword = "7"
 serde = { version = "1", features = ["derive"] }
