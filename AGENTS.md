@@ -329,9 +329,13 @@ whichever instance is free (`FOR UPDATE SKIP LOCKED`).
   recording it means the job runs again. Make jobs harmless to repeat (an
   occasional duplicate email is fine). Anything that moves money must not be a
   job.
-- **Order is per batch, not global.** One worker runs a claimed batch in queue
+- **Order is per worker, not global.** One worker runs due jobs in queue
   order, but two workers can each claim a job at the same instant. Don't rely on
   strict ordering between jobs.
+- **A worker claims one job at a time**, never a batch. A claim is a lease
+  (`locked_until`) that starts at once, so a job claimed ahead of its turn can
+  outlive its lease while it waits behind slow ones, be claimed by another
+  worker, and run twice.
 
 Two things deliberately don't use the queue:
 
