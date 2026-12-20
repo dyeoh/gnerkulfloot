@@ -15,7 +15,7 @@ pub mod tracking;
 
 use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,
-    aead::{Aead, AeadCore, OsRng},
+    aead::{Aead, Generate},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::de::DeserializeOwned;
@@ -106,7 +106,7 @@ impl EasyParcel {
     }
 
     fn encrypt(&self, plain: &str) -> Vec<u8> {
-        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let nonce = Nonce::generate();
         let mut out = nonce.to_vec();
         out.extend(
             self.cipher
@@ -118,10 +118,10 @@ impl EasyParcel {
 
     fn decrypt(&self, sealed: &[u8]) -> Result<String, EasyParcelError> {
         // A wrong token_key (changed since connecting) lands here: reconnecting fixes it.
-        let (nonce, body) = sealed.split_at_checked(12).ok_or(EasyParcelError::Reconnect)?;
+        let (nonce, body) = sealed.split_first_chunk::<12>().ok_or(EasyParcelError::Reconnect)?;
         let plain = self
             .cipher
-            .decrypt(Nonce::from_slice(nonce), body)
+            .decrypt(&Nonce::from(*nonce), body)
             .map_err(|_| EasyParcelError::Reconnect)?;
         String::from_utf8(plain).map_err(|_| EasyParcelError::Reconnect)
     }
