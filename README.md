@@ -1016,14 +1016,14 @@ load-balancer configs, and a DigitalOcean Load Balancer recipe.
 
 ## Development
 
-You need Rust (stable) and Docker.
+You need Rust 1.95 or newer (`rust-version` in Cargo.toml) and Docker.
 
 ```sh
 # A throwaway Postgres for tests
 docker run -d --rm --name gnk-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17-alpine
 export DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres
 
-cargo install sqlx-cli --no-default-features --features postgres,rustls   # once
+cargo install sqlx-cli --version ^0.9 --no-default-features --features postgres,rustls   # once
 sqlx migrate run                             # compile-time query checks need the schema
 cargo test                                   # each DB test gets its own fresh database
 cargo fmt && cargo clippy --all-targets -- -D warnings

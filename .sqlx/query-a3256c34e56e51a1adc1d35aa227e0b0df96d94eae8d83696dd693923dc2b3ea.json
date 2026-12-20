@@ -6,112 +6,244 @@
       {
         "ordinal": 0,
         "name": "id",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "number",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "number"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "status: OrderStatus",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "status"
+          }
+        }
       },
       {
         "ordinal": 3,
         "name": "email",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "email"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "currency",
-        "type_info": "Bpchar"
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "currency"
+          }
+        }
       },
       {
         "ordinal": 5,
         "name": "subtotal_amount",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "subtotal_amount"
+          }
+        }
       },
       {
         "ordinal": 6,
         "name": "shipping_amount",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "shipping_amount"
+          }
+        }
       },
       {
         "ordinal": 7,
         "name": "tax_amount",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "tax_amount"
+          }
+        }
       },
       {
         "ordinal": 8,
         "name": "total_amount",
-        "type_info": "Int8"
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "total_amount"
+          }
+        }
       },
       {
         "ordinal": 9,
         "name": "prices_include_tax",
-        "type_info": "Bool"
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "prices_include_tax"
+          }
+        }
       },
       {
         "ordinal": 10,
         "name": "tax_name",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "tax_name"
+          }
+        }
       },
       {
         "ordinal": 11,
         "name": "tax_rate_bp",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "tax_rate_bp"
+          }
+        }
       },
       {
         "ordinal": 12,
         "name": "shipping_option",
-        "type_info": "Jsonb"
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "shipping_option"
+          }
+        }
       },
       {
         "ordinal": 13,
         "name": "shipping_address",
-        "type_info": "Jsonb"
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "shipping_address"
+          }
+        }
       },
       {
         "ordinal": 14,
         "name": "notes",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "notes"
+          }
+        }
       },
       {
         "ordinal": 15,
         "name": "paid_via",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "paid_via"
+          }
+        }
       },
       {
         "ordinal": 16,
         "name": "expires_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "expires_at"
+          }
+        }
       },
       {
         "ordinal": 17,
         "name": "paid_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "paid_at"
+          }
+        }
       },
       {
         "ordinal": 18,
         "name": "cancelled_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "cancelled_at"
+          }
+        }
       },
       {
         "ordinal": 19,
         "name": "ready_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "ready_at"
+          }
+        }
       },
       {
         "ordinal": 20,
         "name": "fulfilled_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "fulfilled_at"
+          }
+        }
       },
       {
         "ordinal": 21,
         "name": "created_at",
-        "type_info": "Timestamptz"
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "orders",
+            "name": "created_at"
+          }
+        }
       }
     ],
     "parameters": {

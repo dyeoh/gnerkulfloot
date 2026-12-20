@@ -18,7 +18,7 @@ use axum::{
 };
 use common::{admin_token, send, send_with_headers};
 use gnerkulfloot::config::{Config, HitpayConfig, PaymentsConfig};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
 use sqlx::PgPool;

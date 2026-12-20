@@ -4,7 +4,6 @@
 //! only its SHA-256, so even a full database leak yields no usable sessions.
 //! Unlike JWTs, a session can be revoked instantly by deleting its row.
 
-use argon2::password_hash::rand_core::{OsRng, RngCore};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -32,7 +31,7 @@ pub fn hash_token(token: &str) -> Vec<u8> {
 /// 32 random bytes, URL-safe: for any single-use secret we store only the hash of.
 pub fn random_token() -> String {
     let mut bytes = [0u8; 32];
-    OsRng.fill_bytes(&mut bytes);
+    getrandom::fill(&mut bytes).expect("the OS random number generator is available");
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
@@ -77,4 +76,21 @@ pub async fn revoke(db: &PgPool, token: &str) -> Result<(), sqlx::Error> {
         .execute(db)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sessions are looked up by this hash, so if a dependency bump changed it
+    /// every signed-in user would be logged out. The expected value is
+    /// `printf %s gnk_fixture-token | shasum -a 256`.
+    #[test]
+    fn token_hash_is_plain_sha256() {
+        let hex: String = hash_token("gnk_fixture-token")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, "6ceb58dd12319204a19605c0010a88f29c2277d6b24abd4b521f197fc53279e8");
+    }
 }

@@ -6,17 +6,35 @@
       {
         "ordinal": 0,
         "name": "name",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tax_rules",
+            "name": "name"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "rate_bp",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "tax_rules",
+            "name": "rate_bp"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "applies_to_shipping",
-        "type_info": "Bool"
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tax_rules",
+            "name": "applies_to_shipping"
+          }
+        }
       }
     ],
     "parameters": {

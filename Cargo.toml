@@ -3,48 +3,51 @@ name = "gnerkulfloot"
 version = "0.1.2"
 publish = false
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 description = "Headless shop backend"
 license = "MIT"
 
 [dependencies]
 anyhow = "1"
-argon2 = "0.5"
+argon2 = "0.6"
 async-trait = "0.1"
 axum = "0.8"
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
 dashmap = "6"
 figment = { version = "0.10", features = ["toml", "env"] }
+# Session, setup and order tokens: straight from the OS, as the crypto crates
+# no longer re-export an RNG we could borrow.
+getrandom = "0.4"
 ipnet = { version = "2", features = ["serde"] }
-hmac = "0.12"
+hmac = "0.13"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "rayon"] }
 iso_currency = { version = "0.7", features = ["with-serde"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
-minijinja = "2"
-object_store = { version = "0.12", features = ["aws"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+minijinja = "3"
+object_store = { version = "0.14", features = ["aws"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls"] }
 rpassword = "7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "uuid", "time", "json"] }
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "macros", "migrate", "uuid", "time", "json"] }
 subtle = "2"
 thiserror = "2"
 time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 tower = "0.5"
-tower-http = { version = "0.6", features = ["trace", "request-id", "timeout", "limit", "compression-gzip", "cors", "util", "fs", "set-header"] }
+tower-http = { version = "0.7", features = ["trace", "request-id", "timeout", "limit", "compression-gzip", "cors", "util", "fs", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "v7", "serde"] }
 webp = { version = "0.3", default-features = false }
-utoipa = { version = "5", features = ["axum_extras", "uuid", "time"] }
-utoipa-axum = "0.2"
-utoipa-scalar = { version = "0.3", features = ["axum"] }
-jsonwebtoken = { version = "11", features = ["rust_crypto"] }
-aes-gcm = "0.10"
+utoipa = { version = "6", features = ["axum_extras", "uuid", "time"] }
+utoipa-axum = "0.3"
+utoipa-scalar = { version = "0.4", features = ["axum"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+aes-gcm = "0.11"
 binpack-3d = "0.1.0"
 
 [dev-dependencies]

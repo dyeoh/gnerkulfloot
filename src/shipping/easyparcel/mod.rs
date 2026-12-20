@@ -15,7 +15,7 @@ pub mod tracking;
 
 use aes_gcm::{
     Aes256Gcm, KeyInit, Nonce,
-    aead::{Aead, AeadCore, OsRng},
+    aead::{Aead, Generate},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::de::DeserializeOwned;
@@ -106,7 +106,7 @@ impl EasyParcel {
     }
 
     fn encrypt(&self, plain: &str) -> Vec<u8> {
-        let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+        let nonce = Nonce::generate();
         let mut out = nonce.to_vec();
         out.extend(
             self.cipher
@@ -118,10 +118,10 @@ impl EasyParcel {
 
     fn decrypt(&self, sealed: &[u8]) -> Result<String, EasyParcelError> {
         // A wrong token_key (changed since connecting) lands here: reconnecting fixes it.
-        let (nonce, body) = sealed.split_at_checked(12).ok_or(EasyParcelError::Reconnect)?;
+        let (nonce, body) = sealed.split_first_chunk::<12>().ok_or(EasyParcelError::Reconnect)?;
         let plain = self
             .cipher
-            .decrypt(Nonce::from_slice(nonce), body)
+            .decrypt(&Nonce::from(*nonce), body)
             .map_err(|_| EasyParcelError::Reconnect)?;
         String::from_utf8(plain).map_err(|_| EasyParcelError::Reconnect)
     }
@@ -208,5 +208,45 @@ impl From<EasyParcelError> for crate::error::AppError {
             }
             EasyParcelError::Database(e) => e.into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sealed by `EasyParcel::encrypt` with aes-gcm 0.10.3 under the key
+    /// `[7; 32]`: 12-byte nonce, then ciphertext and tag. Connected accounts
+    /// keep their tokens in this form, so a crypto bump that can't open it
+    /// would force every shop to reconnect EasyParcel.
+    const SEALED: &str = "fAr8htsabw6wscX44c3kvjmZW3eCHhf9v5NxDjcNtYA0gk5k2AyOzkv8Dujz0AuhJL5e";
+
+    fn adapter(key: [u8; 32]) -> EasyParcel {
+        let cfg = EasyParcelConfig {
+            client_id: "id".into(),
+            client_secret: "secret".into(),
+            token_key: STANDARD.encode(key),
+            quote_timeout_secs: 5,
+            api_base: None,
+        };
+        // Lazy, so these tests need no database: encryption never touches it.
+        let db = PgPool::connect_lazy("postgres://localhost/unused").expect("valid URL");
+        EasyParcel::new(db, cfg, None).expect("valid key")
+    }
+
+    #[tokio::test]
+    async fn tokens_sealed_before_still_open() {
+        let sealed = STANDARD.decode(SEALED).unwrap();
+        assert_eq!(adapter([7; 32]).decrypt(&sealed).unwrap(), "ep-access-token-fixture");
+    }
+
+    #[tokio::test]
+    async fn sealing_round_trips_and_needs_the_same_key() {
+        let sealed = adapter([7; 32]).encrypt("token");
+        assert_eq!(adapter([7; 32]).decrypt(&sealed).unwrap(), "token");
+        assert!(matches!(
+            adapter([8; 32]).decrypt(&sealed),
+            Err(EasyParcelError::Reconnect)
+        ));
     }
 }

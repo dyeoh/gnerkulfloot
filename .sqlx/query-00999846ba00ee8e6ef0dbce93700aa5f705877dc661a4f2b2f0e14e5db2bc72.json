@@ -6,67 +6,145 @@
       {
         "ordinal": 0,
         "name": "id",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "product_id",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "product_id"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "code",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "code"
+          }
+        }
       },
       {
         "ordinal": 3,
         "name": "name",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "name"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "options",
-        "type_info": "Jsonb"
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "options"
+          }
+        }
       },
       {
         "ordinal": 5,
         "name": "stock_available",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "stock_available"
+          }
+        }
       },
       {
         "ordinal": 6,
         "name": "weight_g",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "weight_g"
+          }
+        }
       },
       {
         "ordinal": 7,
         "name": "active",
-        "type_info": "Bool"
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "active"
+          }
+        }
       },
       {
         "ordinal": 8,
         "name": "position",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "position"
+          }
+        }
       },
       {
         "ordinal": 9,
         "name": "length_mm",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "length_mm"
+          }
+        }
       },
       {
         "ordinal": 10,
         "name": "width_mm",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "width_mm"
+          }
+        }
       },
       {
         "ordinal": 11,
         "name": "height_mm",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "height_mm"
+          }
+        }
       },
       {
         "ordinal": 12,
         "name": "max_per_order",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "skus",
+            "name": "max_per_order"
+          }
+        }
       }
     ],
     "parameters": {

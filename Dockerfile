@@ -20,7 +20,10 @@ RUN mkdir -p /data/media
 
 # Distroless: no shell, no package manager, runs as non-root. Migrations are
 # embedded in the binary, so it is the only file we need.
-FROM gcr.io/distroless/cc-debian12:nonroot
+# Its Debian release must match the builder's (cargo-chef's rust-1 images
+# are Debian 13): C code compiled there, like aws-lc in rustls, links against
+# that glibc and won't start on an older one.
+FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=builder /app/target/release/gnerkulfloot /usr/local/bin/gnerkulfloot
 COPY --from=builder --chown=65532:65532 /data /data
 ENV GNK__STORAGE__PATH=/data/media

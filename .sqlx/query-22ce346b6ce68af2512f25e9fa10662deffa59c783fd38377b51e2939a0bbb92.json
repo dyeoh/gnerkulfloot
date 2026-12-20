@@ -6,52 +6,112 @@
       {
         "ordinal": 0,
         "name": "id",
-        "type_info": "Uuid"
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "id"
+          }
+        }
       },
       {
         "ordinal": 1,
         "name": "kind: PackagingKind",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "kind"
+          }
+        }
       },
       {
         "ordinal": 2,
         "name": "name",
-        "type_info": "Text"
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "name"
+          }
+        }
       },
       {
         "ordinal": 3,
         "name": "length_mm",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "length_mm"
+          }
+        }
       },
       {
         "ordinal": 4,
         "name": "width_mm",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "width_mm"
+          }
+        }
       },
       {
         "ordinal": 5,
         "name": "height_mm",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "height_mm"
+          }
+        }
       },
       {
         "ordinal": 6,
         "name": "max_weight_g",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "max_weight_g"
+          }
+        }
       },
       {
         "ordinal": 7,
         "name": "weight_g",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "weight_g"
+          }
+        }
       },
       {
         "ordinal": 8,
         "name": "active",
-        "type_info": "Bool"
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "active"
+          }
+        }
       },
       {
         "ordinal": 9,
         "name": "position",
-        "type_info": "Int4"
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "packagings",
+            "name": "position"
+          }
+        }
       }
     ],
     "parameters": {
