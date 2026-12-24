@@ -95,7 +95,7 @@ checkout asks.
 **To add an adapter:**
 
 1. write a struct implementing the trait, in its own file next to the trait;
-2. add a variant to that section's config enum in `config.rs`;
+2. add a variant to that section's config enum in `src/config/<section>.rs`;
 3. construct it in the factory function next to that enum;
 4. document its config keys in the README adapter table.
 
