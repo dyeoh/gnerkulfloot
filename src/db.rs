@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use serde::Serialize;
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
 use crate::config::DatabaseConfig;
@@ -21,4 +22,34 @@ pub async fn connect(cfg: &DatabaseConfig) -> Result<PgPool, sqlx::Error> {
 /// start at once without racing each other.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("./migrations").run(pool).await
+}
+
+/// Serializes `value` for a `JSONB` query parameter.
+///
+/// Our types serialize without fail (string keys, no custom serializers), but
+/// if one ever didn't, this reports it as the query failing to encode a value,
+/// which is what it is, instead of panicking mid-request.
+///
+/// ```
+/// let contents = gnerkulfloot::db::json(&["mug", "tea"]).unwrap();
+/// assert_eq!(contents, serde_json::json!(["mug", "tea"]));
+/// ```
+///
+/// # Errors
+/// `sqlx::Error::Encode` if serialization fails.
+pub fn json<T: Serialize + ?Sized>(value: &T) -> Result<serde_json::Value, sqlx::Error> {
+    serde_json::to_value(value).map_err(|e| sqlx::Error::Encode(Box::new(e)))
+}
+
+/// Serializes `value` to JSON bytes, to fingerprint a request for
+/// idempotency.
+///
+/// Fields come out in declaration order, so a type's hash only changes when
+/// the type does. (Going through [`json`] instead would sort the keys, and
+/// change every stored fingerprint.)
+///
+/// # Errors
+/// As [`json`].
+pub fn json_bytes<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, sqlx::Error> {
+    serde_json::to_vec(value).map_err(|e| sqlx::Error::Encode(Box::new(e)))
 }

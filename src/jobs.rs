@@ -70,7 +70,7 @@ pub async fn enqueue(conn: &mut PgConnection, job: &Job) -> Result<(), sqlx::Err
          ON CONFLICT (dedupe_key) DO NOTHING",
         Uuid::now_v7(),
         job.kind(),
-        serde_json::to_value(job).expect("jobs serialize"),
+        crate::db::json(job)?,
         job.dedupe_key(),
     )
     .execute(conn)
