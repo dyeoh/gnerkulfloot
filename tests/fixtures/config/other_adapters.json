@@ -1,0 +1,83 @@
+{
+  "server": {
+    "bind": "0.0.0.0:8080",
+    "log_format": "text",
+    "request_timeout_secs": 30,
+    "body_limit_bytes": 10485760,
+    "json_body_limit_bytes": 65536,
+    "cors_origins": [],
+    "migrate_on_start": true,
+    "trusted_proxies": [],
+    "api_docs": true,
+    "public_url": null
+  },
+  "database": {
+    "url": "postgres://localhost/shop",
+    "max_connections": 20
+  },
+  "shop": {
+    "name": "gnerkulfloot",
+    "default_currency": "USD"
+  },
+  "auth": {
+    "session_ttl_hours": 720,
+    "min_password_length": 10,
+    "max_failed_logins": 5,
+    "lockout_minutes": 15,
+    "customer_accounts": false,
+    "verify_email_url": null,
+    "verify_email_ttl_hours": 24,
+    "sign_in_with": {}
+  },
+  "setup": {
+    "token": null
+  },
+  "rate_limit": {
+    "enabled": true,
+    "global": {
+      "per_minute": 300,
+      "burst": 100
+    },
+    "auth": {
+      "per_minute": 10,
+      "burst": 5
+    },
+    "orders": {
+      "per_minute": 10,
+      "burst": 5
+    },
+    "quotes": {
+      "per_minute": 60,
+      "burst": 20
+    }
+  },
+  "storage": {
+    "adapter": "local",
+    "path": "/srv/media",
+    "public_base_url": "https://api.example/media"
+  },
+  "checkout": {
+    "payment_window_minutes": 1440,
+    "max_lines": 100,
+    "max_quantity": 999,
+    "max_unpaid_per_client": 3
+  },
+  "tax": {
+    "prices_include_tax": false,
+    "default_rate_bp": 0,
+    "default_name": "Tax",
+    "rounding": "half_up"
+  },
+  "shipping": {
+    "easyparcel": null
+  },
+  "payments": {
+    "adapter": "none"
+  },
+  "mail": {
+    "transactional": {
+      "adapter": "log",
+      "from": "Test <test@example.com>"
+    }
+  }
+}
