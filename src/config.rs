@@ -548,7 +548,10 @@ mod tests {
     use super::*;
 
     #[test]
-    #[allow(clippy::result_large_err)] // figment::Jail's closure signature is fixed by the crate.
+    #[allow(
+        clippy::result_large_err,
+        reason = "figment::Jail's closure signature is fixed by the crate"
+    )]
     fn env_overrides_nested_keys() {
         figment::Jail::expect_with(|jail| {
             jail.set_env("GNK__DATABASE__URL", "postgres://x");
@@ -563,7 +566,10 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::result_large_err)]
+    #[allow(
+        clippy::result_large_err,
+        reason = "figment::Jail's closure signature is fixed by the crate"
+    )]
     fn storage_adapter_defaults_to_local_when_only_some_keys_are_set() {
         figment::Jail::expect_with(|jail| {
             jail.set_env("GNK__DATABASE__URL", "postgres://x");
@@ -575,7 +581,10 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::result_large_err)]
+    #[allow(
+        clippy::result_large_err,
+        reason = "figment::Jail's closure signature is fixed by the crate"
+    )]
     fn sign_in_providers_can_come_from_env() {
         figment::Jail::expect_with(|jail| {
             jail.set_env("GNK__DATABASE__URL", "postgres://x");
@@ -609,7 +618,10 @@ mod tests {
     }
 
     #[test]
-    #[allow(clippy::result_large_err)]
+    #[allow(
+        clippy::result_large_err,
+        reason = "figment::Jail's closure signature is fixed by the crate"
+    )]
     fn storage_can_switch_to_s3_from_env() {
         figment::Jail::expect_with(|jail| {
             jail.set_env("GNK__DATABASE__URL", "postgres://x");

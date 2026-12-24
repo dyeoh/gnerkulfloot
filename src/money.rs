@@ -59,10 +59,12 @@ pub enum Rounding {
 }
 
 impl Money {
+    #[must_use]
     pub const fn new(amount: i64, currency: Currency) -> Self {
         Self { amount, currency }
     }
 
+    #[must_use]
     pub const fn zero(currency: Currency) -> Self {
         Self::new(0, currency)
     }
@@ -154,6 +156,7 @@ impl Money {
 
     /// The amount as a plain decimal string in major units, e.g. `"19.90"` for
     /// MYR or `"500"` for JPY. This is the format payment providers usually want.
+    #[must_use]
     pub fn to_decimal_string(&self) -> String {
         let shown = self.to_string();
         shown[..shown.len() - self.currency.code().len() - 1].to_owned()

@@ -93,10 +93,12 @@ impl Storage {
     }
 
     /// The URL a browser should use to fetch `key`.
+    #[must_use]
     pub fn url(&self, key: &str) -> String {
         format!("{}/{key}", self.public_base_url)
     }
 
+    #[must_use]
     pub fn local_root(&self) -> Option<&PathBuf> {
         self.local_root.as_ref()
     }

@@ -111,8 +111,8 @@ async fn main() -> anyhow::Result<()> {
             let state = AppState::new(pool, config).context("setting up adapters")?;
             tracing::info!("worker running");
             tokio::select! {
-                _ = worker::run(state) => Ok(()),
-                _ = shutdown_signal() => Ok(()),
+                () = worker::run(state) => Ok(()),
+                () = shutdown_signal() => Ok(()),
             }
         }
         Command::Migrate => {
@@ -124,8 +124,8 @@ async fn main() -> anyhow::Result<()> {
         Command::SetupToken => {
             let pool = ready_pool(&config).await?;
             match setup::token(&pool, &config.setup).await? {
-                Some(token) => println!("{token}"),
-                None => println!("setup already completed; create more accounts with `gnerkulfloot admin create`"),
+                Some(token) => output(&format!("{token}\n")),
+                None => output("setup already completed; create more accounts with `gnerkulfloot admin create`\n"),
             }
             Ok(())
         }
@@ -160,7 +160,7 @@ async fn main() -> anyhow::Result<()> {
                     .collect::<anyhow::Result<_>>()?
             };
             let rows = compare::compare(&state.db, easyparcel, &places, &weights).await?;
-            print!("{}", compare::render(&rows));
+            output(&compare::render(&rows));
             Ok(())
         }
         Command::Shipping(ShippingCommand::SuggestBoxes { count, padding_cm }) => {
@@ -169,10 +169,20 @@ async fn main() -> anyhow::Result<()> {
             let pool = ready_pool(&config).await?;
             let baskets = suggest::samples(&mut *pool.acquire().await?).await?;
             let found = tokio::task::spawn_blocking(move || suggest::suggest(&baskets, count, padding_cm * 10)).await?;
-            print!("{}", suggest::render(&found));
+            output(&suggest::render(&found));
             Ok(())
         }
     }
+}
+
+/// Writes a command's answer for whoever ran it: a person, or a script
+/// reading stdout (e.g. capturing the setup token).
+#[allow(
+    clippy::print_stdout,
+    reason = "a CLI command's answer belongs on stdout; logs go through tracing"
+)]
+fn output(text: &str) {
+    print!("{text}");
 }
 
 /// Connects and applies migrations, for CLI commands that need the schema.
@@ -213,7 +223,7 @@ async fn create_account(
     // Someone with server access has created an account, so web setup is no longer needed.
     setup::mark_complete(&mut tx).await?;
     tx.commit().await?;
-    println!("created {role:?} account {} ({})", user.email, user.id);
+    output(&format!("created {role:?} account {} ({})\n", user.email, user.id));
     Ok(())
 }
 
@@ -262,10 +272,14 @@ async fn shutdown_signal() {
     let ctrl_c = async { tokio::signal::ctrl_c().await.ok() };
     #[cfg(unix)]
     let term = async {
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("installing SIGTERM handler")
-            .recv()
-            .await
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut term) => term.recv().await,
+            // Still serving beats refusing to start; only Ctrl-C stops it gently.
+            Err(e) => {
+                tracing::error!(error = %e, "can't listen for SIGTERM; it will stop the server abruptly");
+                std::future::pending().await
+            }
+        }
     };
     #[cfg(not(unix))]
     let term = std::future::pending::<Option<()>>();

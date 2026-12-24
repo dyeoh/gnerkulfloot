@@ -64,7 +64,8 @@ pub async fn enforce(State(limit): State<Limit>, req: Request, next: Next) -> Re
     match limit.limiter.check(&key, limit.quota).await {
         Decision::Allowed => Ok(next.run(req).await),
         Decision::Denied { retry_after } => Err(AppError::RateLimited {
-            retry_after_secs: retry_after.as_secs_f64().ceil() as u64,
+            // Whole seconds, rounded up: retrying a moment early would be refused.
+            retry_after_secs: retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0),
         }),
     }
 }
@@ -75,6 +76,7 @@ pub async fn enforce(State(limit): State<Limit>, req: Request, next: Next) -> Re
 /// otherwise anyone could put a random IP in it and get a fresh rate-limit
 /// budget per request. The header is read right to left, skipping our own
 /// proxies, and the first address that isn't one of them is the client.
+#[must_use]
 pub fn client_ip(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &[IpNet]) -> Option<IpAddr> {
     let peer = peer?;
     let is_trusted = |ip: &IpAddr| trusted.iter().any(|net| net.contains(ip));

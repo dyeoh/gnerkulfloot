@@ -134,7 +134,7 @@ impl IntoResponse for AppError {
             detail,
             extra: match &self {
                 AppError::Rejected { extra, .. } => extra.clone(),
-                _ => Default::default(),
+                _ => serde_json::Map::new(),
             },
         };
         let mut res = (status, [(header::CONTENT_TYPE, "application/problem+json")], Json(body)).into_response();
