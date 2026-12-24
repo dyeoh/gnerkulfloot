@@ -3,6 +3,10 @@ name: CI
 
 on:
   pull_request:
+    # edited: the semver gate (api-compat) reads the title, so retitling a
+    # pull request must re-run it. Everything re-runs, not only that job: a
+    # skipped required check would count as passed for the commit.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -72,3 +76,36 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The public surface (AGENTS.md, "The public surface and the semver
+  # gate"): the OpenAPI document, the config keys and the migrations. A pull
+  # request that breaks the first two must say so with `!` in its title,
+  # because release-plz derives the version from it. Editing a released
+  # migration is never allowed.
+  api-compat:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      # Through env, never `${{ }}` in the script: a crafted title would run.
+      PR_TITLE: ${{ github.event.pull_request.title }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install oasdiff
+        env:
+          OASDIFF_VERSION: 1.42.0
+          OASDIFF_SHA256: 38e86350eac8a1cb6e0dfe2e87b0fee04ebb44f552e2db693ce7284cbaed9462
+        run: |
+          archive="oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
+          curl -sSfLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/${archive}"
+          echo "$OASDIFF_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/oasdiff"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/oasdiff" oasdiff
+          echo "$RUNNER_TEMP/oasdiff" >> "$GITHUB_PATH"
+
+      - name: Check the public surface against the base branch
+        run: scripts/api-compat.sh "$BASE_SHA"

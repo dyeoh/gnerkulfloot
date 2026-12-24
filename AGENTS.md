@@ -636,6 +636,39 @@ against Conventional Commits (`.commitlintrc.json`). The title matters most:
 `main` only takes squash merges, and a squash merge's commit message is the
 title. Config lives in `release-plz.toml`, workflows in `.github/workflows/`.
 
+### The public surface and the semver gate
+Three things are promised to the people who use a release, so changing them
+in a way that breaks someone needs a major version (a minor one while on
+0.x):
+
+1. **The HTTP API**, as the OpenAPI document. Snapshot: `api/openapi.json`,
+   which `gnerkulfloot openapi` prints too (no config or database needed).
+2. **The config**: every key, its type and its default, under its
+   `GNK__…` name too. Snapshot: `api/config.json`, the JSON Schema from
+   `Config::schema()`. No credential has a default, so publishing it leaks
+   nothing (`tests/api.rs` checks).
+3. **The migrations.** Released ones are never edited, renamed or deleted;
+   change the schema with a new migration.
+
+`tests/api.rs` fails while a snapshot doesn't match the code: run
+`just api-update` and commit the result, so the diff shows reviewers what
+changed. On every pull request, CI's `api-compat` job
+(`scripts/api-compat.sh`) compares the snapshots with the base branch:
+
+- `oasdiff breaking` finds API changes that break clients (a removed
+  endpoint or field, a new required parameter, a narrowed type…);
+- `scripts/config-compat.py` finds config keys or adapters removed or
+  renamed, a changed type or default, and new required keys
+  (`scripts/config-compat.py --list api/config.json` lists every key);
+- any change to a migration the base branch already has fails outright,
+  whatever the title says.
+
+A breaking API or config change passes only when the pull request title
+says so with `!` (`feat(api)!: drop the legacy price field`), plus a
+`BREAKING CHANGE:` footer in the description saying what to do. The title
+becomes the squash commit, so release-plz then bumps the version to match.
+Retitling re-runs the check.
+
 ## 6. Before you commit
 
 Once per clone, turn on the git hooks (needs [just](https://just.systems)):
@@ -676,4 +709,7 @@ pull request anyway.
 | PR titles are Conventional Commits (they become the commit on `main`) | CI `commitlint` | `.github/workflows/commitlint.yml` |
 | No merge commits; history stays linear | `pre-push` hook; `pull.ff`/`merge.ff=only` from `just setup`; GitHub ruleset (linear history, squash merges) | `.githooks/pre-push`, `justfile`, GitHub settings |
 | `main` changes only by pull request, after `check` and `commitlint` pass | `pre-push` hook; GitHub ruleset (PR required, required checks) | `.githooks/pre-push`, GitHub settings |
+| `api/openapi.json` and `api/config.json` match the code | `tests/api.rs`, via `cargo test`; `just api-check` | `tests/api.rs` (`just api-update` refreshes) |
+| A pull request that breaks the API or config has `!` in its title | CI `api-compat` (`oasdiff breaking`, `scripts/config-compat.py`) | `.github/workflows/ci.yml`, `scripts/api-compat.sh` |
+| Released migrations are never changed | CI `api-compat` | `scripts/api-compat.sh` |
 | Version and `CHANGELOG.md` come from commits | release-plz | `release-plz.toml`, `.github/workflows/release.yml` |
