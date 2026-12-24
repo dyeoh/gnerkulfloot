@@ -1,10 +1,11 @@
 //! The `[rate_limit]` section: request budgets per client and tier.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Request rate limits per client IP. Each tier allows `burst` requests at once,
 /// refilling at `per_minute`.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(default)]
 pub struct RateLimitConfig {
     /// Default true. Off only behind something else that limits requests.
@@ -46,7 +47,7 @@ impl Default for RateLimitConfig {
 }
 
 /// One rate-limit tier: `{ per_minute = 10, burst = 5 }`.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, PartialEq, Eq)]
 pub struct Quota {
     /// Sustained rate: requests a client earns back per minute.
     pub per_minute: u32,

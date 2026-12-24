@@ -1,9 +1,10 @@
 //! The `[checkout]` section: order limits and how long unpaid orders hold stock.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Checkout and order behaviour.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(default)]
 pub struct CheckoutConfig {
     /// How long an unpaid order holds its stock before it expires. Generous by

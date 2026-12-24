@@ -1,9 +1,10 @@
 //! The `[payments]` section: the online payment adapter, picked with `adapter`.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// How shoppers pay online, picked with `adapter`. Not `Debug`: holds secrets.
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "adapter", rename_all = "snake_case")]
 pub enum PaymentsConfig {
     /// No online payments: orders wait until staff mark them paid (cash, bank
@@ -16,7 +17,7 @@ pub enum PaymentsConfig {
 }
 
 /// `[payments] adapter = "hitpay"`: HitPay's keys and options.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 pub struct HitpayConfig {
     /// From the HitPay dashboard: Settings → API Keys.
     pub api_key: String,

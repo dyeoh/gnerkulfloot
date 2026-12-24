@@ -4,10 +4,11 @@
 use std::net::SocketAddr;
 
 use ipnet::IpNet;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// HTTP server behaviour.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(default)]
 pub struct ServerConfig {
     /// Address and port to listen on. Default `0.0.0.0:8080`.
@@ -28,6 +29,7 @@ pub struct ServerConfig {
     pub migrate_on_start: bool,
     /// Proxies/load balancers whose `X-Forwarded-For` header we believe, as CIDRs
     /// (e.g. `10.0.0.0/8`). Anyone else could forge the header to dodge rate limits.
+    #[schemars(with = "Vec<String>")]
     pub trusted_proxies: Vec<IpNet>,
     /// Serve the OpenAPI spec at `/openapi.json` and a browsable reference at `/docs`.
     pub api_docs: bool,
@@ -54,7 +56,7 @@ impl Default for ServerConfig {
 }
 
 /// How log lines are written (`server.log_format`).
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LogFormat {
     /// Human-readable, for local development.

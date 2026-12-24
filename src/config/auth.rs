@@ -3,10 +3,11 @@
 
 use std::collections::BTreeMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Login and session behaviour. Not `Debug`: `sign_in_with` holds client secrets.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(default)]
 pub struct AuthConfig {
     /// How long a login stays valid.
@@ -50,7 +51,7 @@ impl Default for AuthConfig {
 }
 
 /// One "Sign in with …" option, picked with `adapter`. Not `Debug`: holds secrets.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "adapter", rename_all = "snake_case")]
 pub enum SignInConfig {
     /// Any OpenID Connect provider: Google, Microsoft, Keycloak, Auth0…
@@ -65,7 +66,7 @@ pub enum SignInConfig {
 /// `adapter = "oidc"` under `[auth.sign_in_with.<id>]`: any OpenID Connect
 /// provider. Register `<public_url>/v1/auth/sign-in/<id>/callback` as the
 /// redirect URI with the provider.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 pub struct OidcConfig {
     /// Shown on the button, e.g. "Google".
     pub name: String,
@@ -79,7 +80,7 @@ pub struct OidcConfig {
 
 /// `adapter = "apple"` under `[auth.sign_in_with.<id>]`. The client secret
 /// is signed with `private_key` for each sign-in, so there's none to copy.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 pub struct AppleConfig {
     /// Shown on the button. Default `"Apple"`.
     #[serde(default = "default_apple_name")]
@@ -103,7 +104,7 @@ fn default_apple_name() -> String {
 
 /// `adapter = "github"` under `[auth.sign_in_with.<id>]`: a GitHub OAuth app,
 /// with `<public_url>/v1/auth/sign-in/<id>/callback` as its callback URL.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 pub struct GithubConfig {
     /// Shown on the button. Default `"GitHub"`.
     #[serde(default = "default_github_name")]

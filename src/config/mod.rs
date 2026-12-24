@@ -13,6 +13,7 @@ use figment::{
     Figment,
     providers::{Env, Format, Serialized, Toml},
 };
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod auth;
@@ -45,7 +46,7 @@ pub use tax::TaxConfig;
 ///
 /// Build one with [`Config::load`]. Every section but `[database]` may be left
 /// out, and then takes its defaults; `database.url` has no default.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 pub struct Config {
     /// `[server]`: listening address, limits, CORS and proxies.
     #[serde(default)]
@@ -85,6 +86,21 @@ pub struct Config {
 }
 
 impl Config {
+    /// The config's JSON Schema: every section and key, its type, and its
+    /// default. Made from the types, so it describes this build, not a
+    /// deployment, and holds no secrets (no secret has a default).
+    /// `api/config.json` is this, and the semver gate compares it between
+    /// versions.
+    ///
+    /// ```
+    /// let schema = gnerkulfloot::config::Config::schema();
+    /// assert_eq!(schema["required"], serde_json::json!(["database"]));
+    /// ```
+    #[must_use]
+    pub fn schema() -> serde_json::Value {
+        schemars::schema_for!(Config).to_value()
+    }
+
     /// Loads defaults, then the TOML file at `path` if it exists, then `GNK__*` env vars.
     ///
     /// # Errors

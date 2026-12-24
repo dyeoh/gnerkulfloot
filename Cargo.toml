@@ -29,6 +29,9 @@ minijinja = "3"
 object_store = { version = "0.14", features = ["aws"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls"] }
 rpassword = "7"
+# Describes the config as JSON Schema, for the api/config.json snapshot the
+# semver gate compares (AGENTS.md, "The public surface").
+schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

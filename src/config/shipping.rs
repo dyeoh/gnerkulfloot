@@ -1,11 +1,12 @@
 //! The `[shipping]` section: which carrier integrations admins can switch on.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// What the server can ship with. Which methods checkout actually offers is
 /// a shipping setting admins switch (`/v1/admin/shipping/settings`).
 /// Not `Debug`: `easyparcel` holds secrets.
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(default)]
 pub struct ShippingConfig {
     /// Makes EasyParcel available for admins to switch on.
@@ -18,7 +19,7 @@ pub struct ShippingConfig {
 
 /// An app registered in EasyParcel's Developer Hub. Which EasyParcel account
 /// (sandbox or live) it acts for is chosen when an admin connects it.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 pub struct EasyParcelConfig {
     /// The app's client id from EasyParcel's Developer Hub.
     pub client_id: String,
