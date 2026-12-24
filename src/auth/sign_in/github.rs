@@ -14,6 +14,9 @@ use crate::config::GithubConfig;
 const WEB: &str = "https://github.com";
 const API: &str = "https://api.github.com";
 
+/// "Sign in with GitHub". GitHub speaks plain OAuth 2, not OpenID Connect,
+/// so the identity comes from its API: the user id as the subject, and the
+/// primary email with whether GitHub has verified it.
 pub struct Github {
     name: String,
     client_id: String,
@@ -42,6 +45,10 @@ struct GithubEmail {
 }
 
 impl Github {
+    /// Sets up the adapter from its `auth.sign_in_with` entry.
+    ///
+    /// # Errors
+    /// If the HTTP client can't be built (no usable TLS backend).
     pub fn new(cfg: &GithubConfig) -> Result<Self, reqwest::Error> {
         let base = |b: &Option<String>, default: &str| b.as_deref().unwrap_or(default).trim_end_matches('/').to_owned();
         Ok(Self {

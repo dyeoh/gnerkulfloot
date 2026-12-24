@@ -15,7 +15,11 @@ use uuid::Uuid;
 use super::{AuthError, session};
 
 /// Creates a confirmation link token for `email`, valid for `ttl_hours`, and
-/// returns it. The only time the plain token exists.
+/// returns it. The only time the plain token exists. A `ttl_hours` under 1
+/// counts as 1.
+///
+/// # Errors
+/// Only database errors.
 pub async fn issue(conn: &mut PgConnection, user_id: Uuid, email: &str, ttl_hours: i64) -> Result<String, sqlx::Error> {
     let token = session::random_token();
     sqlx::query!(
@@ -70,6 +74,9 @@ pub async fn confirm(db: &PgPool, token: &str) -> Result<(), AuthError> {
 ///
 /// Call only once the owner of the address has proven it: by a confirmation
 /// link, or a provider vouching for it.
+///
+/// # Errors
+/// Only database errors.
 pub async fn mark_verified(conn: &mut PgConnection, user_id: Uuid) -> Result<u64, sqlx::Error> {
     sqlx::query!(
         "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1",
@@ -83,6 +90,9 @@ pub async fn mark_verified(conn: &mut PgConnection, user_id: Uuid) -> Result<u64
 /// Attaches guest orders placed with the account's email to it, if that email
 /// is verified. Run at every login too, to pick up guest orders placed since.
 /// Returns how many were claimed.
+///
+/// # Errors
+/// Only database errors.
 pub async fn claim_guest_orders(conn: &mut PgConnection, user_id: Uuid) -> Result<u64, sqlx::Error> {
     // Checkout stores emails normalized the same way as accounts, so plain
     // equality is right, and `orders_email_idx` covers it.
@@ -98,7 +108,10 @@ pub async fn claim_guest_orders(conn: &mut PgConnection, user_id: Uuid) -> Resul
     .rows_affected())
 }
 
-/// Whether the account's email is verified.
+/// Whether the account's email is verified. `false` for an unknown account.
+///
+/// # Errors
+/// Only database errors.
 pub async fn is_verified(conn: &mut PgConnection, user_id: Uuid) -> Result<bool, sqlx::Error> {
     Ok(sqlx::query_scalar!(
         r#"SELECT email_verified_at IS NOT NULL AS "verified!" FROM users WHERE id = $1"#,

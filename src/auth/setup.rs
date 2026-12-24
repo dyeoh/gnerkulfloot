@@ -21,6 +21,9 @@ const TOKEN_KEY: &str = "setup_token";
 const COMPLETED_KEY: &str = "setup_completed";
 
 /// True until the first admin has been created.
+///
+/// # Errors
+/// Only database errors.
 pub async fn is_pending(db: &PgPool) -> Result<bool, sqlx::Error> {
     let done = sqlx::query_scalar!("SELECT EXISTS (SELECT 1 FROM settings WHERE key = $1)", COMPLETED_KEY)
         .fetch_one(db)
@@ -30,6 +33,9 @@ pub async fn is_pending(db: &PgPool) -> Result<bool, sqlx::Error> {
 
 /// Returns the setup token while setup is pending, creating it on first call.
 /// Returns `None` once setup is done. A token set in config takes precedence.
+///
+/// # Errors
+/// Only database errors.
 pub async fn token(db: &PgPool, cfg: &SetupConfig) -> Result<Option<String>, sqlx::Error> {
     if !is_pending(db).await? {
         return Ok(None);
@@ -117,6 +123,10 @@ pub async fn complete(
 
 /// Switches setup off and forgets the token. Also called when an admin is
 /// created from the command line, so the web setup can't be used afterwards.
+/// Call it in the transaction that creates the admin.
+///
+/// # Errors
+/// Only database errors.
 pub async fn mark_complete(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "INSERT INTO settings (key, value) VALUES ($1, 'true') ON CONFLICT (key) DO NOTHING",

@@ -19,11 +19,17 @@ const TOKEN_PREFIX: &str = "gnk_";
 /// A freshly issued session. The only time the plain token exists.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct NewSession {
+    /// The bearer token, starting `gnk_`. Send it as
+    /// `Authorization: Bearer <token>`. It can't be shown again.
     pub token: String,
+    /// When the session stops working, RFC 3339. Log in again after it.
     #[serde(with = "time::serde::rfc3339")]
     pub expires_at: OffsetDateTime,
 }
 
+/// The SHA-256 of a token: what the database stores and looks tokens up by,
+/// so a database leak gives away no usable token. Also used for setup,
+/// order and verification tokens.
 #[must_use]
 pub fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
@@ -68,7 +74,12 @@ fn generate_token() -> String {
     format!("{TOKEN_PREFIX}{}", random_token())
 }
 
-/// Opens a session for `user_id`, valid for `ttl_hours`.
+/// Opens a session for `user_id`, valid for `ttl_hours`. Run it in the
+/// transaction that logs the user in, so a session never exists for a login
+/// that rolled back.
+///
+/// # Errors
+/// Only database errors.
 pub async fn create(conn: &mut PgConnection, user_id: Uuid, ttl_hours: i64) -> Result<NewSession, sqlx::Error> {
     let token = generate_token();
     let expires_at = OffsetDateTime::now_utc() + Duration::hours(ttl_hours);
@@ -84,6 +95,10 @@ pub async fn create(conn: &mut PgConnection, user_id: Uuid, ttl_hours: i64) -> R
 }
 
 /// Finds the user behind a token, if the session exists and hasn't expired.
+/// `None` for anything else, including tokens without the `gnk_` prefix.
+///
+/// # Errors
+/// Only database errors.
 pub async fn lookup(db: &PgPool, token: &str) -> Result<Option<User>, sqlx::Error> {
     if !token.starts_with(TOKEN_PREFIX) {
         return Ok(None);
@@ -100,6 +115,9 @@ pub async fn lookup(db: &PgPool, token: &str) -> Result<Option<User>, sqlx::Erro
 }
 
 /// Ends a session (logout). Unknown tokens are ignored.
+///
+/// # Errors
+/// Only database errors.
 pub async fn revoke(db: &PgPool, token: &str) -> Result<(), sqlx::Error> {
     sqlx::query!("DELETE FROM sessions WHERE token_hash = $1", hash_token(token))
         .execute(db)

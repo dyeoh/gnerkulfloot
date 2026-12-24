@@ -23,6 +23,16 @@ const DUMMY_HASH: &str =
 
 /// Rejects passwords that are too short or absurdly long. Length is the only
 /// rule: composition rules ("one symbol…") don't make passwords stronger.
+///
+/// ```
+/// use gnerkulfloot::auth::password::validate;
+/// assert!(validate("long enough pw", 10).is_ok());
+/// assert!(validate("short", 10).is_err());
+/// ```
+///
+/// # Errors
+/// `PasswordTooLong` over 1024 bytes; `WeakPassword` under `min_chars`
+/// characters (not bytes).
 pub fn validate(password: &str, min_chars: usize) -> Result<(), AuthError> {
     if password.len() > MAX_PASSWORD_BYTES {
         return Err(AuthError::PasswordTooLong);
@@ -34,6 +44,10 @@ pub fn validate(password: &str, min_chars: usize) -> Result<(), AuthError> {
 }
 
 /// Hashes a password into a self-describing PHC string (algorithm, params, salt, hash).
+/// Store the string as is; [`verify`] reads everything it needs from it.
+///
+/// # Errors
+/// `Hashing` if argon2 fails or the blocking task running it dies.
 pub async fn hash(password: String) -> Result<String, AuthError> {
     tokio::task::spawn_blocking(move || {
         // Argon2::default() is argon2id v19, m=19456 KiB, t=2, p=1: the same

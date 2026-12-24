@@ -42,6 +42,10 @@ pub(super) enum ClientSecret {
     Signed(Box<dyn Fn() -> Result<String, ProviderError> + Send + Sync>),
 }
 
+/// Any OpenID Connect provider (Google, Microsoft, Keycloak…), and Apple
+/// with a signed client secret. Endpoints and signing keys are discovered
+/// from the issuer on first use and cached, so a provider that's down at
+/// startup doesn't stop the server.
 pub struct Oidc {
     name: String,
     issuer: String,
@@ -95,6 +99,10 @@ fn bool_or_string<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
 }
 
 impl Oidc {
+    /// Sets up the adapter from its `auth.sign_in_with` entry.
+    ///
+    /// # Errors
+    /// If the HTTP client can't be built (no usable TLS backend).
     pub fn new(cfg: &OidcConfig) -> Result<Self, reqwest::Error> {
         Self::build(
             &cfg.name,

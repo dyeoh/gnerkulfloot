@@ -16,6 +16,9 @@ use axum::{
 use super::{Role, User, session};
 use crate::{error::AppError, state::AppState};
 
+/// The token from `Authorization: Bearer <token>`, unchecked. For logout,
+/// which needs the token itself rather than its user. Rejects with 401 when
+/// the header is missing or isn't a bearer token.
 pub struct BearerToken(pub String);
 
 impl<S: Send + Sync> FromRequestParts<S> for BearerToken {
@@ -35,6 +38,9 @@ impl<S: Send + Sync> FromRequestParts<S> for BearerToken {
     }
 }
 
+/// Any logged-in account, whatever its role. Rejects with 401 for a missing,
+/// unknown or expired token, and for a customer while customer accounts are
+/// off.
 pub struct CurrentUser(pub User);
 
 impl FromRequestParts<AppState> for CurrentUser {
@@ -70,6 +76,8 @@ impl FromRequestParts<AppState> for OptionalUser {
     }
 }
 
+/// An admin or staff account: what the admin API asks for. 401 as for
+/// [`CurrentUser`], and 403 for a customer.
 pub struct StaffUser(pub User);
 
 impl FromRequestParts<AppState> for StaffUser {
@@ -84,6 +92,8 @@ impl FromRequestParts<AppState> for StaffUser {
     }
 }
 
+/// An admin only, for managing other accounts. 401 as for [`CurrentUser`],
+/// and 403 for staff and customers.
 pub struct AdminUser(pub User);
 
 impl FromRequestParts<AppState> for AdminUser {
