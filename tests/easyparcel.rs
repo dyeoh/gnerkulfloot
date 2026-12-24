@@ -1250,6 +1250,10 @@ async fn only_paid_orders_with_a_service_and_an_origin(db: PgPool) {
     }))).await;
     let res = book(&s, unpaid.json["order"]["id"].as_str().unwrap(), json!({})).await;
     assert_eq!(res.json["code"], "not_paid");
+    assert_eq!(
+        res.json["detail"],
+        "only paid orders can be shipped; this one is pending_payment"
+    );
 
     // The shopper picked a flat rate: staff choose the courier.
     let flat_option = options(&s, "Kuala Lumpur", "50450")
