@@ -34,11 +34,23 @@ const MAX_BACKOFF_SECS: f64 = 3600.0;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Job {
-    /// Sends an order email to the customer.
-    OrderEmail { order_id: Uuid, email: OrderEmail },
+    /// Sends an order email to the customer. Queued at most once per order
+    /// and kind of email.
+    OrderEmail {
+        /// The order the email is about; its current state is loaded when
+        /// the job runs.
+        order_id: Uuid,
+        /// Which email: placed, paid, shipped or ready to collect.
+        email: OrderEmail,
+    },
     /// Sends a link that confirms the account's email address. The token is
     /// made when the job runs, so it's never stored in the queue in plain text.
-    VerifyEmail { user_id: Uuid },
+    /// Does nothing if the address was confirmed (or the account deleted)
+    /// since, or if `auth.verify_email_url` isn't set.
+    VerifyEmail {
+        /// The account whose current email address gets the link.
+        user_id: Uuid,
+    },
 }
 
 impl Job {
@@ -64,6 +76,10 @@ impl Job {
 
 /// Queues a job. Call inside the transaction that makes the job necessary.
 /// A job whose dedupe key is already queued (or done) is silently skipped.
+/// # Errors
+/// The database error if the insert fails, or `sqlx::Error::Encode` if the
+/// job can't be serialized. Either way the caller's transaction should roll
+/// back, so the job and the change that needed it stay together.
 pub async fn enqueue(conn: &mut PgConnection, job: &Job) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "INSERT INTO jobs (id, kind, payload, dedupe_key) VALUES ($1, $2, $3, $4)
@@ -95,6 +111,12 @@ enum JobError {
 /// Claims and runs the jobs that are due, oldest first, until none are left.
 /// Safe on any number of workers at once: each job is claimed by exactly one.
 /// Returns how many jobs ran.
+/// A job that fails is rescheduled with backoff (or marked failed after its
+/// last attempt) and doesn't stop the others.
+///
+/// # Errors
+/// Only database errors from claiming or recording jobs; the job's own
+/// failure is recorded on its row instead.
 pub async fn run_due(
     db: &PgPool,
     mail: &dyn MailAdapter,
@@ -216,6 +238,8 @@ async fn run(
 }
 
 /// Deletes finished jobs older than `days`, keeping failed ones for inspection.
+/// # Errors
+/// The database error if the delete fails.
 pub async fn purge_completed(db: &PgPool, days: i32) -> Result<u64, sqlx::Error> {
     Ok(sqlx::query!(
         "DELETE FROM jobs WHERE completed_at < now() - make_interval(days => $1)",

@@ -21,13 +21,21 @@ const BP_PER_WHOLE: i64 = 10_000;
 /// The tax that applies to one order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TaxRate {
+    /// Label shown on orders and receipts, e.g. "SST".
     pub name: String,
     /// Hundredths of a percent: 6% = 600.
     pub rate_bp: i32,
+    /// Whether the shipping charge is taxed too. Always false for the
+    /// configured default rate.
     pub applies_to_shipping: bool,
 }
 
 /// Finds the rate for a (normalized) destination.
+/// Falls back to `tax.default_rate_bp` / `tax.default_name` when no rule
+/// matches.
+///
+/// # Errors
+/// The database error if the rules can't be read.
 pub async fn resolve(db: &PgPool, cfg: &TaxConfig, dest: &Destination) -> Result<TaxRate, sqlx::Error> {
     let rule = sqlx::query!(
         "SELECT name, rate_bp, applies_to_shipping FROM tax_rules
@@ -72,6 +80,9 @@ pub async fn resolve(db: &PgPool, cfg: &TaxConfig, dest: &Destination) -> Result
 /// let included = tax_on(Money::new(1060, Currency::MYR), 600, true, Rounding::HalfUp).unwrap();
 /// assert_eq!(included.amount, 60);
 /// ```
+/// # Errors
+/// `MoneyError::Overflow` if the amount is too large to compute with, or
+/// `MoneyError::InvalidRate` for a rate below -100%.
 pub fn tax_on(amount: Money, rate_bp: i32, inclusive: bool, rounding: Rounding) -> Result<Money, MoneyError> {
     let bp = i64::from(rate_bp);
     if inclusive {
@@ -82,25 +93,38 @@ pub fn tax_on(amount: Money, rate_bp: i32, inclusive: bool, rounding: Rounding) 
     }
 }
 
+/// A tax rate for a place, managed by staff in the admin. The most specific
+/// rule matching a destination wins: postcode prefix, then state, then
+/// country.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct TaxRule {
+    /// The id to update or delete the rule by.
     pub id: Uuid,
+    /// Label shown on orders, e.g. "SST".
     pub name: String,
     /// ISO 3166-1 alpha-2, e.g. `MY`.
     pub country: String,
+    /// State or region, upper-cased, matched against the shipping address's
+    /// state; empty matches the whole country.
     pub state: String,
     /// Matches postcodes starting with this; empty matches all.
     pub postcode_prefix: String,
     /// Hundredths of a percent: 6% is 600.
     pub rate_bp: i32,
+    /// Whether the shipping charge is taxed at this rate too.
     pub applies_to_shipping: bool,
 }
 
+/// A tax rule to create. `country`, `state` and `postcode_prefix` together
+/// must be unique.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct NewTaxRule {
+    /// Label shown on orders, e.g. "SST". Required.
     pub name: String,
     /// ISO 3166-1 alpha-2, e.g. `MY`.
     pub country: String,
+    /// State or region as shoppers enter it (case doesn't matter). Leave out
+    /// or empty for the whole country.
     #[serde(default)]
     pub state: String,
     /// Matches postcodes starting with this; empty matches all.
@@ -108,15 +132,20 @@ pub struct NewTaxRule {
     pub postcode_prefix: String,
     /// Hundredths of a percent: 6% is 600.
     pub rate_bp: i32,
+    /// Whether the shipping charge is taxed at this rate too. Defaults to false.
     #[serde(default)]
     pub applies_to_shipping: bool,
 }
 
+/// Changes to a tax rule; omitted fields stay as they are. Where a rule
+/// applies can't be changed: delete it and create another.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct TaxRulePatch {
+    /// New label shown on orders.
     pub name: Option<String>,
     /// Hundredths of a percent: 6% is 600.
     pub rate_bp: Option<i32>,
+    /// Whether the shipping charge is taxed at this rate too.
     pub applies_to_shipping: Option<bool>,
 }
 
@@ -130,6 +159,10 @@ fn validate_rate(rate_bp: i32) -> Result<(), DataError> {
     }
 }
 
+/// Every tax rule, ordered by country, state and postcode prefix.
+///
+/// # Errors
+/// The database error if the rules can't be read.
 pub async fn list_rules(db: &PgPool) -> Result<Vec<TaxRule>, sqlx::Error> {
     sqlx::query_as!(
         TaxRule,
@@ -140,6 +173,14 @@ pub async fn list_rules(db: &PgPool) -> Result<Vec<TaxRule>, sqlx::Error> {
     .await
 }
 
+/// Creates a tax rule after normalizing its place the way shipping
+/// addresses are, so it matches them.
+///
+/// # Errors
+/// `DataError::InvalidInput` for a country that isn't a two-letter code, a postcode
+/// prefix with anything but letters and digits, a rate outside 0–10000 or an
+/// empty name; `DataError::Conflict` if a rule for that place already
+/// exists.
 pub async fn create_rule(db: &PgPool, r: NewTaxRule) -> Result<TaxRule, DataError> {
     let dest = Destination {
         country: r.country,
@@ -181,6 +222,12 @@ pub async fn create_rule(db: &PgPool, r: NewTaxRule) -> Result<TaxRule, DataErro
     })
 }
 
+/// Changes a rule's name, rate or whether it taxes shipping. Past orders keep
+/// the tax they were charged.
+///
+/// # Errors
+/// `DataError::InvalidInput` for a rate outside 0–10000,
+/// `DataError::NotFound` if there's no rule `id`.
 pub async fn update_rule(db: &PgPool, id: Uuid, p: TaxRulePatch) -> Result<TaxRule, DataError> {
     if let Some(bp) = p.rate_bp {
         validate_rate(bp)?;
@@ -204,6 +251,11 @@ pub async fn update_rule(db: &PgPool, id: Uuid, p: TaxRulePatch) -> Result<TaxRu
     .ok_or(DataError::NotFound)
 }
 
+/// Deletes a rule; destinations it covered fall back to the next most
+/// specific rule or the default. Past orders are unaffected.
+///
+/// # Errors
+/// `DataError::NotFound` if there's no rule `id`.
 pub async fn delete_rule(db: &PgPool, id: Uuid) -> Result<(), DataError> {
     let deleted = sqlx::query!("DELETE FROM tax_rules WHERE id = $1", id)
         .execute(db)

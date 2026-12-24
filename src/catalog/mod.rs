@@ -14,22 +14,35 @@ use serde::{Deserialize, Deserializer};
 
 use crate::error::AppError;
 
+/// Why a catalog change or lookup was refused. Converts into an `AppError`
+/// with the status named on each variant.
 #[derive(Debug, thiserror::Error)]
 pub enum CatalogError {
+    /// No such product, SKU, category or image (404).
     #[error("not found")]
     NotFound,
+    /// The input broke a rule; the message says which (400).
     #[error("{0}")]
     InvalidInput(String),
+    /// Another product or category already has the slug (409).
     #[error("that slug is already used")]
     SlugTaken,
+    /// Another SKU already has the code (409).
     #[error("that SKU code is already used")]
     SkuCodeTaken,
+    /// A stock adjustment would take stock below zero (409).
     #[error("not enough stock: {available} available")]
-    InsufficientStock { available: i32 },
+    InsufficientStock {
+        /// Units in stock now, so the caller can see how many could be removed.
+        available: i32,
+    },
+    /// An upload isn't a JPEG, PNG, WebP or GIF (415).
     #[error("{0}")]
     UnsupportedImage(String),
+    /// The database failed; logged, generic 500 for the client.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
+    /// Image storage failed; logged, generic 500 for the client.
     #[error("storage error: {0}")]
     Storage(#[from] object_store::Error),
 }
@@ -89,6 +102,19 @@ pub fn slugify(name: &str) -> String {
 }
 
 /// Accepts lowercase letters, digits and single dashes between them.
+/// Slugs appear in storefront URLs, so they're kept to what needs no escaping.
+///
+/// ```
+/// use gnerkulfloot::catalog::validate_slug;
+///
+/// assert!(validate_slug("baju-kurung-red").is_ok());
+/// assert!(validate_slug("Baju Kurung").is_err());
+/// ```
+///
+/// # Errors
+/// `InvalidInput` if `slug` is empty, over 100 characters, has anything but
+/// lowercase ASCII letters, digits and dashes, or has a leading, trailing or
+/// double dash.
 pub fn validate_slug(slug: &str) -> Result<(), CatalogError> {
     let ok = !slug.is_empty()
         && slug.len() <= 100

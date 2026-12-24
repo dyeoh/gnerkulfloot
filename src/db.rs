@@ -9,6 +9,9 @@ use sqlx::{PgPool, postgres::PgPoolOptions};
 use crate::config::DatabaseConfig;
 
 /// Opens the connection pool. Fails fast if the database is unreachable at startup.
+/// # Errors
+/// The connection error if Postgres can't be reached within five seconds or
+/// refuses the credentials in `database.url`.
 pub async fn connect(cfg: &DatabaseConfig) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
         .max_connections(cfg.max_connections)
@@ -20,6 +23,9 @@ pub async fn connect(cfg: &DatabaseConfig) -> Result<PgPool, sqlx::Error> {
 /// Applies pending migrations, which are embedded in the binary at compile time.
 /// sqlx holds a Postgres advisory lock while migrating, so many instances can
 /// start at once without racing each other.
+/// # Errors
+/// `MigrateError` if a migration fails (it's rolled back) or one already
+/// applied has changed since; see AGENTS.md on never editing migrations.
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
     sqlx::migrate!("./migrations").run(pool).await
 }

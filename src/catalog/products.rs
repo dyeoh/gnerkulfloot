@@ -22,8 +22,11 @@ use crate::storage::Storage;
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 pub enum ProductStatus {
+    /// Being prepared; hidden from shoppers. New products start here.
     Draft,
+    /// On sale: listed and orderable.
     Active,
+    /// Withdrawn; hidden from shoppers, kept for past orders.
     Archived,
 }
 
@@ -43,18 +46,28 @@ pub enum Packing {
     RequiresBox,
 }
 
+/// A product as staff see it, whatever its status.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Product {
+    /// The id the admin API takes in paths.
     pub id: Uuid,
+    /// The storefront URL name, unique among products.
     pub slug: String,
+    /// Shown to shoppers.
     pub name: String,
+    /// Free text, possibly empty.
     pub description: String,
+    /// Only `active` products are visible to shoppers.
     pub status: ProductStatus,
+    /// How it travels, which decides what it may be packed in.
     pub packing: Packing,
+    /// Free-form JSON object for anything the storefront wants to show.
     #[schema(value_type = Object)]
     pub attributes: Value,
+    /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// RFC 3339; changes with every edit to the product itself.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
 }
@@ -62,37 +75,54 @@ pub struct Product {
 /// A product with everything staff need to edit it.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ProductDetail {
+    /// The product's own fields, flattened into this object.
     #[serde(flatten)]
     pub product: Product,
+    /// Categories it's listed in.
     pub category_ids: Vec<Uuid>,
+    /// Its variants, by `position`, including inactive ones.
     pub skus: Vec<Sku>,
+    /// Its images, in display order.
     pub images: Vec<ImageView>,
 }
 
+/// A product to create. Add its SKUs afterwards; it can't be bought
+/// without one.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct NewProduct {
+    /// 1–200 characters, trimmed.
     pub name: String,
     /// Made from the name when left out.
     pub slug: Option<String>,
+    /// Optional free text.
     #[serde(default)]
     pub description: String,
     /// Defaults to `draft`.
     pub status: Option<ProductStatus>,
     /// Defaults to `satchel`.
     pub packing: Option<Packing>,
+    /// Optional JSON object for the storefront. Defaults to `{}`.
     #[schema(value_type = Option<Object>)]
     pub attributes: Option<Value>,
+    /// Existing categories to list it in.
     #[serde(default)]
     pub category_ids: Vec<Uuid>,
 }
 
+/// Changes to a product; omitted fields stay as they are.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct ProductPatch {
+    /// 1–200 characters, trimmed.
     pub name: Option<String>,
+    /// Lowercase letters, digits and single dashes; unique among products.
     pub slug: Option<String>,
+    /// Replaces the description.
     pub description: Option<String>,
+    /// Set `active` to put it on sale, `archived` to withdraw it.
     pub status: Option<ProductStatus>,
+    /// How it travels; affects how future orders are packed.
     pub packing: Option<Packing>,
+    /// Replaces the attributes; must be a JSON object.
     #[schema(value_type = Option<Object>)]
     pub attributes: Option<Value>,
     /// Replaces the product's categories when present.
@@ -106,6 +136,12 @@ fn validate_attributes(attributes: Option<&Value>) -> Result<(), CatalogError> {
     }
 }
 
+/// Creates a product, making its slug from the name if none is given.
+///
+/// # Errors
+/// `InvalidInput` for a missing or over-long name, a bad slug, attributes
+/// that aren't an object or an unknown category; `SlugTaken` if another
+/// product has the slug.
 pub async fn create(db: &PgPool, storage: &Storage, new: NewProduct) -> Result<ProductDetail, CatalogError> {
     let name = require_name(&new.name)?;
     let slug = new.slug.unwrap_or_else(|| slugify(&name));
@@ -133,6 +169,10 @@ pub async fn create(db: &PgPool, storage: &Storage, new: NewProduct) -> Result<P
     get(db, storage, id).await
 }
 
+/// Applies a partial update and returns the product as it is now.
+///
+/// # Errors
+/// As [`create`], plus `NotFound` for an unknown id.
 pub async fn update(
     db: &PgPool,
     storage: &Storage,
@@ -198,6 +238,10 @@ async fn set_categories(conn: &mut PgConnection, product_id: Uuid, category_ids:
     Ok(())
 }
 
+/// A product with its categories, SKUs and images, whatever its status.
+///
+/// # Errors
+/// `NotFound` for an unknown id; the database error if it can't be read.
 pub async fn get(db: &PgPool, storage: &Storage, id: Uuid) -> Result<ProductDetail, CatalogError> {
     let product = sqlx::query_as!(
         Product,
@@ -223,6 +267,7 @@ pub async fn get(db: &PgPool, storage: &Storage, id: Uuid) -> Result<ProductDeta
 /// Filters for the admin product list.
 #[derive(Deserialize, Default, utoipa::IntoParams)]
 pub struct AdminListQuery {
+    /// Only products with this status.
     #[param(inline)]
     pub status: Option<ProductStatus>,
     /// Matches part of a product name, slug or SKU code.
@@ -230,24 +275,35 @@ pub struct AdminListQuery {
     /// 1-based page number.
     #[param(minimum = 1, default = 1)]
     pub page: Option<u32>,
+    /// Products per page, 1–100.
     #[param(minimum = 1, maximum = 100, default = 24)]
     pub per_page: Option<u32>,
 }
 
+/// One row of the admin product list.
 #[derive(Debug, Serialize, FromRow, utoipa::ToSchema)]
 pub struct AdminListItem {
+    /// Pass to `GET /v1/admin/products/{id}` for the details.
     pub id: Uuid,
+    /// The storefront URL name.
     pub slug: String,
+    /// As shoppers see it.
     pub name: String,
+    /// Draft, active or archived.
     pub status: ProductStatus,
+    /// How many variants it has, active or not.
     pub sku_count: i64,
+    /// Units available across all its variants.
     pub total_stock: i64,
+    /// Last edit to the product, RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
 }
 
 /// Admin product list, newest-edited first. Built dynamically because every
 /// filter is optional.
+/// # Errors
+/// The database error if the list can't be read.
 pub async fn list(db: &PgPool, q: AdminListQuery) -> Result<super::storefront::Page<AdminListItem>, sqlx::Error> {
     let (page, per_page) = super::storefront::paging(q.page, q.per_page);
     let mut sql = QueryBuilder::<Postgres>::new(

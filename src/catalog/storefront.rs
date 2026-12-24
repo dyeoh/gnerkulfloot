@@ -22,9 +22,13 @@ const MAX_PER_PAGE: u32 = 100;
 /// rarely need it.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Page<T> {
+    /// This page's results, in the order asked for.
     pub items: Vec<T>,
+    /// The page number returned, from 1.
     pub page: u32,
+    /// Results per page actually used (after clamping to 1–100).
     pub per_page: u32,
+    /// Whether another page follows; ask for `page + 1` to get it.
     pub has_more: bool,
 }
 
@@ -54,18 +58,24 @@ pub(crate) fn like_pattern(term: &str) -> String {
     format!("%{escaped}%")
 }
 
+/// How to order a product list.
 #[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Sort {
     /// Best match first when searching, otherwise newest first.
     #[default]
     Relevance,
+    /// Most recently created first.
     Newest,
+    /// Cheapest first, by the lowest variant price in the currency.
     PriceAsc,
+    /// Dearest first, by the lowest variant price in the currency.
     PriceDesc,
+    /// Alphabetical by name.
     Name,
 }
 
+/// Filters, sort and paging for the storefront product list.
 #[derive(Deserialize, Default, utoipa::IntoParams)]
 pub struct ListQuery {
     /// ISO 4217 code; defaults to the shop's currency.
@@ -75,25 +85,34 @@ pub struct ListQuery {
     pub q: Option<String>,
     /// Category slug.
     pub category: Option<String>,
+    /// Defaults to `relevance`.
     #[serde(default)]
     #[param(inline)]
     pub sort: Sort,
     /// 1-based page number.
     #[param(minimum = 1, default = 1)]
     pub page: Option<u32>,
+    /// Products per page, 1–100.
     #[param(minimum = 1, maximum = 100, default = 24)]
     pub per_page: Option<u32>,
 }
 
+/// A product in a storefront list: enough for a product card.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ListItem {
+    /// The product's id.
     pub id: Uuid,
+    /// Fetch the product page with `GET /v1/products/{slug}`.
     pub slug: String,
+    /// As shoppers see it.
     pub name: String,
     /// Lowest variant price ("from RM19.90").
     pub price_from: Money,
+    /// The "was" price of the cheapest variant, if it has one.
     pub compare_at: Option<Money>,
+    /// Whether any of its variants can be bought now.
     pub in_stock: bool,
+    /// URL of the first image's thumbnail; `null` without images.
     pub thumbnail: Option<String>,
 }
 
@@ -110,6 +129,8 @@ struct ListRow {
 
 /// Lists active products priced in `currency`. Built dynamically: search,
 /// category and sort are all optional.
+/// # Errors
+/// The database error if the list can't be read.
 pub async fn list(
     db: &PgPool,
     storage: &Storage,
@@ -205,37 +226,58 @@ pub async fn list(
     Ok(Page::new(items, page, per_page))
 }
 
+/// A product page as shoppers see it, priced in one currency.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct StoreProduct {
+    /// The product's id.
     pub id: Uuid,
+    /// The URL name the page was fetched by.
     pub slug: String,
+    /// As shoppers see it.
     pub name: String,
+    /// Free text, possibly empty.
     pub description: String,
+    /// Free-form JSON object the shop fills in for the storefront to show.
     #[schema(value_type = Object)]
     pub attributes: Value,
+    /// ISO 4217 code every price on the page is in.
     #[schema(value_type = String)]
     pub currency: Currency,
+    /// Categories it's listed in, by position.
     pub categories: Vec<CategoryRef>,
+    /// Its images, in display order.
     pub images: Vec<ImageView>,
+    /// Its active variants, by position, including ones not sold in this
+    /// currency (with `price` null).
     pub variants: Vec<StoreVariant>,
 }
 
+/// A category a product is listed in.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct CategoryRef {
+    /// The category's id.
     pub id: Uuid,
+    /// Use as `category` in the product list to show its other products.
     pub slug: String,
+    /// As shoppers see it.
     pub name: String,
 }
 
+/// A variant on a product page: what a shopper picks and adds to the basket.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct StoreVariant {
+    /// The `sku_id` to put in a basket line.
     pub id: Uuid,
+    /// The shop's stock code.
     pub code: String,
+    /// What tells it apart, e.g. "Red, M"; empty when there's only one variant.
     pub name: String,
+    /// JSON object of option values, e.g. `{"colour": "red"}`.
     #[schema(value_type = Object)]
     pub options: Value,
     /// `None` when this variant isn't sold in the requested currency.
     pub price: Option<Money>,
+    /// Optional "was" price, shown struck through.
     pub compare_at: Option<Money>,
     /// Exact stock levels stay private; shoppers only learn whether they can buy.
     pub in_stock: bool,
@@ -245,6 +287,8 @@ pub struct StoreVariant {
 
 /// A product page. Inactive products and products with no price in
 /// `currency` are reported as not found.
+/// # Errors
+/// `NotFound` as described above; the database error if it can't be read.
 pub async fn get(db: &PgPool, storage: &Storage, slug: &str, currency: Currency) -> Result<StoreProduct, CatalogError> {
     let p = sqlx::query!(
         "SELECT id, slug, name, description, attributes FROM products WHERE slug = $1 AND status = 'active'",

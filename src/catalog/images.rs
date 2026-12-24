@@ -26,14 +26,23 @@ const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The result of processing one upload, ready to store.
 pub struct Processed {
+    /// Where the files go in storage: `images/` and a hash of the upload, so
+    /// the same picture uploaded twice shares one set of files.
     pub key_prefix: String,
+    /// Width in pixels, after turning the photo upright.
     pub width: u32,
+    /// Height in pixels, after turning the photo upright.
     pub height: u32,
+    /// The WebP files to store, as (storage key, bytes): one per size.
     pub files: Vec<(String, Bytes)>,
 }
 
 /// Validates, normalizes and resizes an uploaded image. CPU-heavy: call from
 /// a blocking thread.
+/// # Errors
+/// `UnsupportedImage` unless the bytes are a JPEG, PNG, WebP or GIF;
+/// `InvalidInput` if the image can't be decoded or is larger than 12,000
+/// pixels a side or the decoding memory limit.
 pub fn process(upload: &[u8]) -> Result<Processed, CatalogError> {
     let unsupported = || CatalogError::UnsupportedImage("upload a JPEG, PNG, WebP or GIF image".into());
     let format = image::guess_format(upload).map_err(|_| unsupported())?;
@@ -101,18 +110,29 @@ fn encode_webp(img: &DynamicImage) -> Bytes {
 /// An image as shown to API clients, with ready-to-use URLs.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ImageView {
+    /// The id to update or delete the image by.
     pub id: Uuid,
+    /// The variant it shows, if it's for one; `null` for the whole product.
     pub sku_id: Option<Uuid>,
+    /// Alt text for screen readers; may be empty.
     pub alt: String,
+    /// Width of the original in pixels.
     pub width: i32,
+    /// Height of the original in pixels.
     pub height: i32,
+    /// Display order among the product's images, lowest first.
     pub position: i32,
+    /// Where to fetch each size.
     pub urls: ImageUrls,
 }
 
+/// Ready-to-use URLs of one image's sizes, all WebP. Files never change, so
+/// they may be cached for good.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ImageUrls {
+    /// At most 1600 pixels on the longest side.
     pub large: String,
+    /// At most 400 pixels on the longest side.
     pub thumb: String,
 }
 
@@ -124,6 +144,8 @@ pub(crate) fn urls(storage: &Storage, key_prefix: &str) -> ImageUrls {
 }
 
 /// Images for one product, in display order.
+/// # Errors
+/// The database error if they can't be read.
 pub async fn for_product(db: &PgPool, storage: &Storage, product_id: Uuid) -> Result<Vec<ImageView>, sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT id, sku_id, key_prefix, alt, width, height, position FROM product_images
@@ -148,6 +170,11 @@ pub async fn for_product(db: &PgPool, storage: &Storage, product_id: Uuid) -> Re
 
 /// Processes an upload, stores its files and attaches it to a product
 /// (and optionally to one of its SKUs), at the end of the image list.
+/// # Errors
+/// `NotFound` for an unknown product; `InvalidInput` if `sku_id` isn't one
+/// of its variants or the image can't be read; `UnsupportedImage` for a
+/// file that isn't an image we take (see [`process`]); `Storage` if the files
+/// can't be stored.
 pub async fn upload(
     db: &PgPool,
     storage: &Storage,
@@ -221,6 +248,9 @@ pub async fn upload(
 
 /// Detaches an image and deletes its files, unless another product still uses
 /// the same picture (uploads are content-addressed, so they can share files).
+/// # Errors
+/// `NotFound` for an unknown image; `Storage` if its files can't be deleted
+/// (the image is detached by then).
 pub async fn delete(db: &PgPool, storage: &Storage, image_id: Uuid) -> Result<(), CatalogError> {
     let prefix = sqlx::query_scalar!(
         "DELETE FROM product_images WHERE id = $1 RETURNING key_prefix",
@@ -244,6 +274,8 @@ pub async fn delete(db: &PgPool, storage: &Storage, image_id: Uuid) -> Result<()
 }
 
 /// Updates an image's alt text and/or position.
+/// # Errors
+/// `NotFound` for an unknown image.
 pub async fn update(
     db: &PgPool,
     image_id: Uuid,

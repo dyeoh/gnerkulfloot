@@ -35,14 +35,22 @@ pub struct Money {
     pub currency: Currency,
 }
 
+/// Why a money calculation was refused. Every `Money` operation that could go
+/// wrong returns one of these rather than guessing.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum MoneyError {
+    /// The two amounts are in different currencies (left, right). Amounts are
+    /// never converted implicitly.
     #[error("cannot combine {0} with {1}")]
     CurrencyMismatch(Currency, Currency),
+    /// The result doesn't fit an `i64` of minor units.
     #[error("money arithmetic overflowed")]
     Overflow,
+    /// A rate was given with a zero or negative denominator.
     #[error("rate denominator must be positive")]
     InvalidRate,
+    /// A decimal string (the one given) that isn't a valid amount in this
+    /// currency: not a number, or more decimal places than the currency has.
     #[error("{0:?} isn't a valid amount for this currency")]
     InvalidDecimal(String),
 }
@@ -59,11 +67,23 @@ pub enum Rounding {
 }
 
 impl Money {
+    /// An amount of `amount` minor units of `currency`: `Money::new(1990, MYR)`
+    /// is RM19.90. Use this, not a float, for every price.
+    ///
+    /// ```
+    /// use gnerkulfloot::money::Money;
+    /// use iso_currency::Currency;
+    ///
+    /// let price = Money::new(1990, Currency::MYR);
+    /// assert_eq!(price.to_decimal_string(), "19.90");
+    /// ```
     #[must_use]
     pub const fn new(amount: i64, currency: Currency) -> Self {
         Self { amount, currency }
     }
 
+    /// Nothing, in `currency`. The starting point for adding up a list of
+    /// amounts that must all share that currency.
     #[must_use]
     pub const fn zero(currency: Currency) -> Self {
         Self::new(0, currency)
