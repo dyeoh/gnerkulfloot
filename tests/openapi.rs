@@ -28,6 +28,18 @@ async fn serves_the_spec_and_the_docs_page(db: PgPool) {
     );
 }
 
+/// `http::openapi()` (what `gnerkulfloot openapi` prints and the snapshot
+/// in api/openapi.json is made from) is the spec the server serves.
+#[sqlx::test]
+async fn the_spec_built_without_a_server_is_the_one_served(db: PgPool) {
+    let app = common::router(db, common::config());
+    let served = common::send(&app, "GET", "/openapi.json", None, None).await;
+    assert_eq!(
+        served.json,
+        serde_json::to_value(gnerkulfloot::http::openapi()).unwrap()
+    );
+}
+
 #[sqlx::test]
 async fn docs_can_be_switched_off(db: PgPool) {
     let mut config = common::config();
