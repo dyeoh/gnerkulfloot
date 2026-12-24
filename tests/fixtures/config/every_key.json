@@ -1,0 +1,138 @@
+{
+  "server": {
+    "bind": "127.0.0.1:9000",
+    "log_format": "json",
+    "request_timeout_secs": 12,
+    "body_limit_bytes": 2048,
+    "json_body_limit_bytes": 1024,
+    "cors_origins": [
+      "https://shop.example"
+    ],
+    "migrate_on_start": false,
+    "trusted_proxies": [
+      "10.0.0.0/8"
+    ],
+    "api_docs": false,
+    "public_url": "https://api.example"
+  },
+  "database": {
+    "url": "postgres://user:not-a-secret@db/shop",
+    "max_connections": 3
+  },
+  "shop": {
+    "name": "Kuih Shop",
+    "default_currency": "MYR"
+  },
+  "auth": {
+    "session_ttl_hours": 48,
+    "min_password_length": 12,
+    "max_failed_logins": 3,
+    "lockout_minutes": 30,
+    "customer_accounts": true,
+    "verify_email_url": "https://shop.example/verify?token={token}",
+    "verify_email_ttl_hours": 6,
+    "sign_in_with": {
+      "apple": {
+        "adapter": "apple",
+        "name": "Apple ID",
+        "client_id": "example.shop.web",
+        "team_id": "TEAM",
+        "key_id": "KEY",
+        "private_key": "not-a-key",
+        "issuer": "https://appleid.example"
+      },
+      "github": {
+        "adapter": "github",
+        "name": "GitHub Login",
+        "client_id": "gh-client",
+        "client_secret": "gh-secret",
+        "web_base": "https://github.example",
+        "api_base": "https://api.github.example"
+      },
+      "google": {
+        "adapter": "oidc",
+        "name": "Google",
+        "issuer": "https://accounts.example",
+        "client_id": "oidc-client",
+        "client_secret": "oidc-secret"
+      }
+    }
+  },
+  "setup": {
+    "token": "setup-token"
+  },
+  "rate_limit": {
+    "enabled": false,
+    "global": {
+      "per_minute": 1,
+      "burst": 2
+    },
+    "auth": {
+      "per_minute": 3,
+      "burst": 4
+    },
+    "orders": {
+      "per_minute": 5,
+      "burst": 6
+    },
+    "quotes": {
+      "per_minute": 7,
+      "burst": 8
+    }
+  },
+  "storage": {
+    "adapter": "s3",
+    "bucket": "media",
+    "region": "auto",
+    "endpoint": "https://s3.example",
+    "access_key_id": "key-id",
+    "secret_access_key": "key-secret",
+    "public_base_url": "https://cdn.example",
+    "allow_http": true
+  },
+  "checkout": {
+    "payment_window_minutes": 30,
+    "max_lines": 10,
+    "max_quantity": 9,
+    "max_unpaid_per_client": 2
+  },
+  "tax": {
+    "prices_include_tax": true,
+    "default_rate_bp": 600,
+    "default_name": "SST",
+    "rounding": "half_even"
+  },
+  "shipping": {
+    "easyparcel": {
+      "client_id": "ep-client",
+      "client_secret": "ep-secret",
+      "token_key": "not-a-key",
+      "quote_timeout_secs": 2,
+      "api_base": "https://easyparcel.example"
+    }
+  },
+  "payments": {
+    "adapter": "hitpay",
+    "api_key": "hp-key",
+    "webhook_salt": "hp-salt",
+    "sandbox": true,
+    "payment_methods": [
+      "duitnow"
+    ],
+    "return_url": "https://shop.example/orders/{order_id}",
+    "api_base": "https://hitpay.example"
+  },
+  "mail": {
+    "transactional": {
+      "adapter": "smtp",
+      "host": "smtp.example",
+      "port": 465,
+      "username": "mailer",
+      "password": "mail-password",
+      "security": "tls",
+      "from": "Shop <shop@example.com>",
+      "reply_to": "help@example.com",
+      "timeout_secs": 9
+    }
+  }
+}

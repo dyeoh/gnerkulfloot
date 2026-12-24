@@ -138,6 +138,7 @@ mod tests {
             ("auth.rs", include_str!("auth.rs")),
             ("catalog.rs", include_str!("catalog.rs")),
             ("checkout.rs", include_str!("checkout.rs")),
+            ("easyparcel.rs", include_str!("easyparcel.rs")),
             ("health.rs", include_str!("health.rs")),
             ("payments.rs", include_str!("payments.rs")),
             ("setup.rs", include_str!("setup.rs")),
