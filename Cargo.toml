@@ -68,9 +68,8 @@ strip = true
 # why, and every `#[expect]`/`#[allow]` in the code must give a `reason`.
 [lints.rust]
 unsafe_code = "forbid"
-# Public items document how to use them (AGENTS.md, "Doc style"). Off until
-# the existing items are documented; switched on later in this series.
-missing_docs = "allow"
+# Public items document how to use them (AGENTS.md, "Doc style").
+missing_docs = "warn"
 unused_import_braces = "warn"
 unused_lifetimes = "warn"
 trivial_numeric_casts = "warn"
@@ -81,10 +80,6 @@ pedantic = { level = "warn", priority = -1 }
 # Its fix turns `assert!(list.is_empty())` into `assert_eq!(list, [] as [T; 0])`,
 # which reads worse for a failure message that is barely better.
 assert_is_empty = "allow"
-# Pedantic, but off until the existing functions have `# Errors` and
-# `# Panics` sections; switched on with `missing_docs`.
-missing_errors_doc = "allow"
-missing_panics_doc = "allow"
 
 # A panic in a request handler or a job loses work that should have become
 # an error response or a retry. Tests may panic (clippy.toml).

@@ -532,6 +532,7 @@ pull request anyway.
 | Code is formatted | `cargo fmt --check` (CI `check`, `just check`) | `rustfmt.toml` |
 | No clippy warnings | `cargo clippy --all-targets -- -D warnings` (CI `check`, `just check`) | `.github/workflows/ci.yml`, `justfile` |
 | Lint standard: pedantic clippy; no `unwrap`/`expect`/`panic!`/`todo!` outside tests; no `print!`/`dbg!` (log with `tracing`); no `unsafe` | clippy and rustc, via the line above | `Cargo.toml` `[lints]`, `clippy.toml` |
+| Every public item has rustdoc, and functions returning `Result` have an `# Errors` section (`# Panics` where they can) | rustc `missing_docs`, clippy `missing_errors_doc`/`missing_panics_doc`, via clippy above | `Cargo.toml` `[lints]` |
 | Every lint exception says why: `#[expect(lint, reason = "…")]`, `#[allow]` only where `expect` can't work | clippy `allow_attributes_without_reason` (deny), `allow_attributes` | `Cargo.toml` `[lints]` |
 | `.sqlx/` matches the queries | `cargo sqlx prepare --check` (CI `check`, `just check`) | `.sqlx/` |
 | Tests pass | `cargo test` (CI `check`, `just check`) | `tests/`, `#[cfg(test)]` |
