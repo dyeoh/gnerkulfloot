@@ -6,7 +6,7 @@
 //! and re-encode to WebP. Re-encoding also strips metadata such as the GPS
 //! location phones embed in photos.
 
-use std::io::Cursor;
+use std::{fmt::Write, io::Cursor};
 
 use bytes::Bytes;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, imageops::FilterType};
@@ -58,7 +58,11 @@ pub fn process(upload: &[u8]) -> Result<Processed, CatalogError> {
 
     // Same bytes in → same key out, so re-uploading an image stores nothing new.
     let digest = Sha256::digest(upload);
-    let hex: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
+    let hex = digest[..16].iter().fold(String::with_capacity(32), |mut hex, b| {
+        // Writing to a String can't fail.
+        let _ = write!(hex, "{b:02x}");
+        hex
+    });
     let key_prefix = format!("images/{hex}");
 
     let files = VARIANTS
@@ -183,6 +187,11 @@ pub async fn upload(
         storage.put(&key, data, "image/webp").await?;
     }
 
+    // Decoding refuses images anywhere near this big; the check keeps the
+    // columns honest if that limit ever moves.
+    let too_big = |_| CatalogError::InvalidInput("image is too large".into());
+    let width = i32::try_from(processed.width).map_err(too_big)?;
+    let height = i32::try_from(processed.height).map_err(too_big)?;
     let row = sqlx::query!(
         "INSERT INTO product_images (id, product_id, sku_id, key_prefix, width, height, alt, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7,
@@ -192,8 +201,8 @@ pub async fn upload(
         product_id,
         sku_id,
         processed.key_prefix,
-        processed.width as i32,
-        processed.height as i32,
+        width,
+        height,
         alt,
     )
     .fetch_one(db)
@@ -203,8 +212,8 @@ pub async fn upload(
         id: row.id,
         sku_id,
         alt,
-        width: processed.width as i32,
-        height: processed.height as i32,
+        width,
+        height,
         position: row.position,
         urls: urls(storage, &processed.key_prefix),
     })
@@ -260,7 +269,7 @@ mod tests {
     use super::*;
     use image::{Rgb, RgbImage, Rgba, RgbaImage};
 
-    fn png(img: DynamicImage) -> Vec<u8> {
+    fn png(img: &DynamicImage) -> Vec<u8> {
         let mut out = Cursor::new(Vec::new());
         img.write_to(&mut out, ImageFormat::Png).unwrap();
         out.into_inner()
@@ -268,7 +277,7 @@ mod tests {
 
     #[test]
     fn resizes_large_images_without_upscaling_small_ones() {
-        let big = png(DynamicImage::ImageRgb8(RgbImage::from_pixel(
+        let big = png(&DynamicImage::ImageRgb8(RgbImage::from_pixel(
             3200,
             1600,
             Rgb([200, 30, 30]),
@@ -280,7 +289,7 @@ mod tests {
         assert_eq!((large.width(), large.height()), (1600, 800));
         assert_eq!((thumb.width(), thumb.height()), (400, 200));
 
-        let small = png(DynamicImage::ImageRgb8(RgbImage::from_pixel(300, 200, Rgb([0, 0, 0]))));
+        let small = png(&DynamicImage::ImageRgb8(RgbImage::from_pixel(300, 200, Rgb([0, 0, 0]))));
         let p = process(&small).unwrap();
         let large = image::load_from_memory(&p.files[0].1).unwrap();
         assert_eq!((large.width(), large.height()), (300, 200));
@@ -288,7 +297,7 @@ mod tests {
 
     #[test]
     fn output_is_webp_and_content_addressed() {
-        let bytes = png(DynamicImage::ImageRgba8(RgbaImage::from_pixel(
+        let bytes = png(&DynamicImage::ImageRgba8(RgbaImage::from_pixel(
             50,
             50,
             Rgba([0, 0, 0, 0]),
@@ -310,7 +319,7 @@ mod tests {
         ));
         assert!(matches!(process(b"just text"), Err(CatalogError::UnsupportedImage(_))));
         // Right magic bytes, broken body.
-        let mut broken = png(DynamicImage::ImageRgb8(RgbImage::new(10, 10)));
+        let mut broken = png(&DynamicImage::ImageRgb8(RgbImage::new(10, 10)));
         broken.truncate(30);
         assert!(process(&broken).is_err());
     }

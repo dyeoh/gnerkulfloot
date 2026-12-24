@@ -128,6 +128,10 @@ pub(crate) fn merge_lines(
 /// `Unavailable` for a SKU that isn't for sale in this currency,
 /// `OverOrderLimit` for more of one than an order may take,
 /// `UnknownShippingOption` if the chosen option doesn't apply.
+#[allow(
+    clippy::too_many_lines,
+    reason = "lines, then shipping, then tax, in order; split up, each part would take a dozen of the others' values"
+)]
 pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Result<Quote, CheckoutError> {
     let currency = req.currency.unwrap_or(pricing.shop.default_currency);
     let lines = merge_lines(&req.lines, pricing.checkout.max_lines, pricing.checkout.max_quantity)?;
@@ -235,7 +239,9 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
         let packagings = packagings::active(&mut *db.acquire().await?).await?;
         let max_parcel_g = settings.max_parcel_weight_g;
         packing::wrap(&mut items, settings.wrap_allowance_mm);
-        let _permit = PACKING.acquire().await.expect("the packing semaphore is never closed");
+        // `PACKING` is never closed, so this always waits for a permit; if it
+        // were closed, packing unthrottled beats refusing every quote.
+        let _permit = PACKING.acquire().await.ok();
         // Packing is CPU work; keep it off the threads serving requests.
         tokio::task::spawn_blocking(move || packing::plans(&items, &packagings, max_parcel_g))
             .await
@@ -285,7 +291,10 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each is one finished piece of the quote; a struct built only to call this would just rename them"
+)]
 fn totals(
     currency: Currency,
     lines: Vec<QuoteLine>,

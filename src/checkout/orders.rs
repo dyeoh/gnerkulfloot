@@ -15,7 +15,7 @@ use super::{
     quote::{self, LineInput, QuoteRequest},
 };
 use crate::{
-    auth::{Role, User, users},
+    auth::{Role, User, session::random_bytes, users},
     catalog::storefront::{Page, paging},
     jobs::{self, Job},
     mail::OrderEmail,
@@ -45,6 +45,22 @@ pub enum OrderStatus {
     Cancelled,
     /// Not paid in time; its stock went back on sale.
     Expired,
+}
+
+impl OrderStatus {
+    /// The status as it's stored and sent in JSON, e.g. `"pending_payment"`,
+    /// for messages that name it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PendingPayment => "pending_payment",
+            Self::Paid => "paid",
+            Self::ReadyForPickup => "ready_for_pickup",
+            Self::Fulfilled => "fulfilled",
+            Self::Cancelled => "cancelled",
+            Self::Expired => "expired",
+        }
+    }
 }
 
 /// What a client sends to place an order. Serialized as-is to fingerprint
@@ -161,6 +177,10 @@ fn validate_idempotency_key(key: &str) -> Result<(), CheckoutError> {
 /// `OutOfStock` / `Unavailable` for a problem line, `ShippingUnavailable` when
 /// nothing ships to the address, `IdempotencyMismatch` when a key is reused
 /// for a different request.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one use case, one transaction: its steps share it and read best in order"
+)]
 pub async fn place(
     db: &PgPool,
     pricing: &Pricing<'_>,
@@ -172,7 +192,7 @@ pub async fn place(
     if let Some(key) = idempotency_key {
         validate_idempotency_key(key)?;
     }
-    let request_hash = Sha256::digest(serde_json::to_vec(&req).expect("order request serializes")).to_vec();
+    let request_hash = Sha256::digest(crate::db::json_bytes(&req)?).to_vec();
 
     // Fast path for retries: replay before re-pricing, so a retry still gets
     // its original order even if, say, a product was archived since.
@@ -264,9 +284,7 @@ pub async fn place(
         .collect();
     inventory::hold(&mut tx, &lines).await?;
 
-    let mut token_bytes = [0u8; 24];
-    getrandom::fill(&mut token_bytes).expect("the OS random number generator is available");
-    let access_token = format!("ord_{}", URL_SAFE_NO_PAD.encode(token_bytes));
+    let access_token = format!("ord_{}", URL_SAFE_NO_PAD.encode(random_bytes::<24>()));
     let id = Uuid::now_v7();
     let expires_at = OffsetDateTime::now_utc() + Duration::minutes(pricing.checkout.payment_window_minutes);
     let shipping_amount = shipping.price.amount;
@@ -287,8 +305,8 @@ pub async fn place(
         quote.tax.prices_include_tax,
         quote.tax.name,
         quote.tax.rate_bp,
-        serde_json::to_value(&shipping).expect("shipping option serializes"),
-        serde_json::to_value(&address).expect("address serializes"),
+        crate::db::json(&shipping)?,
+        crate::db::json(&address)?,
         notes,
         hash_token(&access_token),
         expires_at,
@@ -313,7 +331,7 @@ pub async fn place(
             l.unit_price.amount,
             l.subtotal.amount,
             l.tax.amount,
-            position as i32,
+            i32::try_from(position).unwrap_or(i32::MAX),
         )
         .execute(&mut *tx)
         .await?;
@@ -332,7 +350,7 @@ pub async fn place(
     .await?;
 
     let order = load(&mut tx, id).await?;
-    let body = serde_json::to_value(PlacedOrder { order, access_token }).expect("order serializes");
+    let body = crate::db::json(&PlacedOrder { order, access_token })?;
     if let Some(key) = idempotency_key {
         sqlx::query!(
             "UPDATE idempotency_keys SET response_body = $3 WHERE scope = $1 AND key = $2",
@@ -478,10 +496,7 @@ pub async fn cancel(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutError> {
     if status != OrderStatus::PendingPayment {
         return Err(CheckoutError::InvalidState(format!(
             "only orders awaiting payment can be cancelled; this one is {}",
-            serde_json::to_value(status)
-                .expect("status serializes")
-                .as_str()
-                .unwrap_or("?")
+            status.as_str()
         )));
     }
     inventory::release(&mut tx, &[id]).await?;
@@ -512,10 +527,7 @@ pub async fn fulfil(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutError> {
     if !matches!(status, OrderStatus::Paid | OrderStatus::ReadyForPickup) {
         return Err(CheckoutError::InvalidState(format!(
             "only paid orders can be marked sent; this one is {}",
-            serde_json::to_value(status)
-                .expect("status serializes")
-                .as_str()
-                .unwrap_or("?")
+            status.as_str()
         )));
     }
     sqlx::query!(
@@ -550,10 +562,7 @@ pub async fn mark_ready(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutErro
     if row.status != OrderStatus::Paid {
         return Err(CheckoutError::InvalidState(format!(
             "only paid orders can be ready to collect; this one is {}",
-            serde_json::to_value(row.status)
-                .expect("status serializes")
-                .as_str()
-                .unwrap_or("?")
+            row.status.as_str()
         )));
     }
     sqlx::query!(
@@ -602,7 +611,7 @@ pub async fn expire_due(db: &PgPool) -> Result<u64, sqlx::Error> {
         .await?;
         tx.commit().await?;
         total += ids.len() as u64;
-        if (ids.len() as i64) < EXPIRE_BATCH {
+        if i64::try_from(ids.len()).unwrap_or(i64::MAX) < EXPIRE_BATCH {
             return Ok(total);
         }
     }
@@ -695,4 +704,25 @@ pub async fn list(db: &PgPool, q: ListQuery, customer_id: Option<Uuid>) -> Resul
         .push_bind(i64::from((page - 1) * per_page));
     let rows = sql.build_query_as::<OrderSummaryRow>().fetch_all(db).await?;
     Ok(Page::new(rows.into_iter().map(Into::into).collect(), page, per_page))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OrderStatus;
+
+    /// `as_str` is written out by hand, so it must keep agreeing with the
+    /// names serde (and so the database and the API) use.
+    #[test]
+    fn status_names_match_serde() {
+        for status in [
+            OrderStatus::PendingPayment,
+            OrderStatus::Paid,
+            OrderStatus::ReadyForPickup,
+            OrderStatus::Fulfilled,
+            OrderStatus::Cancelled,
+            OrderStatus::Expired,
+        ] {
+            assert_eq!(serde_json::to_value(status).unwrap(), status.as_str());
+        }
+    }
 }

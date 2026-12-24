@@ -80,7 +80,7 @@ pub struct NewSku {
 }
 
 fn empty_object() -> Value {
-    Value::Object(Default::default())
+    Value::Object(serde_json::Map::new())
 }
 
 fn yes() -> bool {

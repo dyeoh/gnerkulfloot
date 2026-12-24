@@ -99,7 +99,7 @@ pub struct ProductPatch {
     pub category_ids: Option<Vec<Uuid>>,
 }
 
-fn validate_attributes(attributes: &Option<Value>) -> Result<(), CatalogError> {
+fn validate_attributes(attributes: Option<&Value>) -> Result<(), CatalogError> {
     match attributes {
         Some(v) if !v.is_object() => Err(CatalogError::InvalidInput("attributes must be a JSON object".into())),
         _ => Ok(()),
@@ -110,7 +110,7 @@ pub async fn create(db: &PgPool, storage: &Storage, new: NewProduct) -> Result<P
     let name = require_name(&new.name)?;
     let slug = new.slug.unwrap_or_else(|| slugify(&name));
     validate_slug(&slug)?;
-    validate_attributes(&new.attributes)?;
+    validate_attributes(new.attributes.as_ref())?;
 
     let mut tx = db.begin().await?;
     let id = Uuid::now_v7();
@@ -123,7 +123,7 @@ pub async fn create(db: &PgPool, storage: &Storage, new: NewProduct) -> Result<P
         new.description,
         new.status.unwrap_or(ProductStatus::Draft) as ProductStatus,
         new.packing.unwrap_or_default() as Packing,
-        new.attributes.unwrap_or_else(|| Value::Object(Default::default())),
+        new.attributes.unwrap_or_else(|| Value::Object(serde_json::Map::new())),
     )
     .execute(&mut *tx)
     .await
@@ -143,7 +143,7 @@ pub async fn update(
     if let Some(slug) = &patch.slug {
         validate_slug(slug)?;
     }
-    validate_attributes(&patch.attributes)?;
+    validate_attributes(patch.attributes.as_ref())?;
 
     let mut tx = db.begin().await?;
     let updated = sqlx::query!(

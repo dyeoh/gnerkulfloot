@@ -209,6 +209,7 @@ impl Address {
         Ok(a)
     }
 
+    #[must_use]
     pub fn destination(&self) -> crate::shipping::Destination {
         crate::shipping::Destination {
             country: self.country.clone(),

@@ -66,6 +66,7 @@ pub(crate) fn map_unique(err: sqlx::Error) -> CatalogError {
 /// Turns a name into a URL slug: `"Baju Kurung (Red)"` → `"baju-kurung-red"`.
 /// Names with no Latin letters or digits (e.g. Chinese) get a short random slug,
 /// which staff can replace with a readable one.
+#[must_use]
 pub fn slugify(name: &str) -> String {
     let mut slug = String::with_capacity(name.len());
     for c in name.to_lowercase().chars() {
@@ -117,6 +118,10 @@ pub(crate) fn require_name(name: &str) -> Result<String, CatalogError> {
 /// Lets a PATCH body tell "field missing" (leave alone) from `null` (clear it):
 /// missing → `None`, `null` → `Some(None)`, value → `Some(Some(v))`.
 /// Use with `#[serde(default, deserialize_with = "double_option")]`.
+#[allow(
+    clippy::option_option,
+    reason = "missing, null and a value are three different PATCH requests"
+)]
 pub(crate) fn double_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: Deserializer<'de>,
