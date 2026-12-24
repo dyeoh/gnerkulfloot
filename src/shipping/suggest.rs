@@ -39,7 +39,10 @@ const MAX_CANDIDATES: usize = 300;
 /// A set of items that's sent together, and how much it counts.
 #[derive(Clone, Debug)]
 pub struct Basket {
+    /// Every unit in it, wrapped as at checkout.
     pub items: Vec<Item>,
+    /// How much it counts towards the choice: 1 for a made-up basket, more
+    /// for a real past order.
     pub weight: u32,
 }
 
@@ -47,10 +50,14 @@ pub struct Basket {
 /// (each counted by its weight).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Suggested {
+    /// Inside size, padding included.
     pub inside: Size,
+    /// The baskets it would take, each counted by its weight.
     pub baskets: u32,
 }
 
+/// The result of [`suggest`]: the sizes and what sending with them costs.
+/// Print it with [`render`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Suggestion {
     /// Smallest first.
@@ -331,6 +338,9 @@ fn each_combination(n: usize, k: usize, f: &mut impl FnMut(&[usize])) {
 /// Sample baskets: every active variant alone and every pair of them (the
 /// first [`MAX_PAIRED`]), and the shop's recent paid orders. Things that need
 /// a box get the shop's wrapping allowance, as at checkout.
+///
+/// # Errors
+/// Only database errors.
 pub async fn samples(conn: &mut PgConnection) -> Result<Vec<Basket>, sqlx::Error> {
     let wrap_mm = super::settings::load(&mut *conn).await?.wrap_allowance_mm;
     let rows = sqlx::query!(

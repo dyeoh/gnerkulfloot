@@ -28,18 +28,26 @@ use crate::config::EasyParcelConfig;
 const API_VERSION: &str = "2026-09";
 const DEFAULT_BASE: &str = "https://api.easyparcel.com";
 
+/// What can go wrong talking to EasyParcel or managing its connection.
 #[derive(Debug, thiserror::Error)]
 pub enum EasyParcelError {
+    /// No admin has connected an EasyParcel account yet.
     #[error("no EasyParcel account is connected")]
     NotConnected,
+    /// The stored login no longer works (refused refresh, or `token_key`
+    /// changed since connecting). An admin connects again to fix it.
     #[error("the EasyParcel login has expired; an admin needs to connect it again")]
     Reconnect,
+    /// Connecting needs `server.public_url`, for EasyParcel's redirect.
     #[error("connecting EasyParcel needs server.public_url")]
     NoPublicUrl,
+    /// Pricing needs the ship-from postcode and state.
     #[error("set the ship-from postcode and state in the shipping settings first")]
     NoOrigin,
+    /// The admin app's `return_to` isn't on an origin in `server.cors_origins`.
     #[error("return_to must be on one of the shop's own sites (server.cors_origins)")]
     BadReturnTo,
+    /// EasyParcel sent the browser back with an unknown or expired `state`.
     #[error("that connect attempt is unknown or has expired; start again")]
     ExpiredAttempt,
     /// EasyParcel answered, but said no. The message is EasyParcel's.
@@ -48,6 +56,7 @@ pub enum EasyParcelError {
     /// EasyParcel couldn't be reached, or answered with something we can't read.
     #[error("EasyParcel unavailable: {0}")]
     Unavailable(String),
+    /// Reading or writing the stored account failed.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }

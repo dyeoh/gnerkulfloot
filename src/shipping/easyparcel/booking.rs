@@ -50,10 +50,14 @@ pub struct BookRequest {
 /// A service staff can book for an order, at what EasyParcel charges.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ServiceQuote {
+    /// What to send as `service_id` to book it, e.g. `EP-CS050`.
     pub service_id: String,
     /// e.g. "J&T Express (3 days)".
     pub name: String,
+    /// The courier's company name.
     pub courier_name: String,
+    /// True when the courier collects from the shop; false when staff drop
+    /// the parcels off.
     pub pickup: bool,
     /// What booking it charges the wallet.
     pub cost: Money,
@@ -61,33 +65,50 @@ pub struct ServiceQuote {
     pub chosen_at_checkout: bool,
 }
 
+/// Why booking or cancelling didn't happen. Each becomes a problem response
+/// with a stable `code` (in brackets) for the admin app to branch on.
 #[derive(Debug, thiserror::Error)]
 pub enum BookingError {
+    /// The order isn't paid; its status is given. (`not_paid`, 409)
     #[error("only paid orders can be shipped; this one is {0}")]
     NotPaid(String),
+    /// Nothing left to book. (`already_booked`, 409)
     #[error("every parcel of this order is booked already; cancel them first")]
     AlreadyBooked,
+    /// Cancelling, but no parcel is booked. (`no_shipment`, 409)
     #[error("there's no shipment to cancel")]
     NoShipment,
+    /// A pickup order: nothing to send. (`not_shippable`, 409)
     #[error("this order is being picked up from the shop, so there's nothing to ship")]
     NotShippable,
+    /// The shopper chose a non-EasyParcel option, so staff must name the
+    /// service. (`service_required`, 400)
     #[error("choose a service_id: the shopper didn't pick an EasyParcel option")]
     ServiceRequired,
     #[error(
         "set the full ship-from address (name, phone, address, city, postcode, state) in the shipping settings first"
     )]
+    /// The ship-from address in the shipping settings is missing parts the
+    /// label needs. (`origin_incomplete`, 409)
     OriginIncomplete,
+    /// `collection_date` isn't `YYYY-MM-DD`, or is in the past.
+    /// (`invalid_collection_date`, 400)
     #[error("collection_date must be a date like 2026-10-16, today or later")]
     BadDate,
+    /// EasyParcel refused for lack of wallet credit; its message is given.
+    /// (`insufficient_balance`, 409)
     #[error("the EasyParcel wallet doesn't have enough credit: {0}")]
     InsufficientBalance(String),
     /// Sent, but EasyParcel's answer never arrived. It may have been booked.
     #[error("EasyParcel didn't confirm the booking ({0}); it may still have gone through, so it's being checked")]
     Unconfirmed(String),
+    /// EasyParcel refused or couldn't be reached, or isn't connected.
     #[error(transparent)]
     EasyParcel(#[from] EasyParcelError),
+    /// Loading or updating the order failed, e.g. `NotFound`.
     #[error(transparent)]
     Checkout(#[from] CheckoutError),
+    /// Reading or writing shipments failed.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -237,7 +258,12 @@ impl EasyParcel {
 
     /// The services staff can book for a paid order's parcels still to book
     /// (or all of them, once they're booked), cheapest first, at cost for
-    /// them all.
+    /// them all. Empty when EasyParcel can't price the destination or the
+    /// ship-from address isn't set.
+    ///
+    /// # Errors
+    /// `NotShippable` for a pickup order, `Checkout(NotFound)` for an
+    /// unknown order, `EasyParcel` when it can't be asked.
     pub async fn quotes_for_order(&self, order_id: Uuid) -> Result<Vec<ServiceQuote>, BookingError> {
         let mut conn = self.db.acquire().await?;
         let order = orders::load(&mut conn, order_id).await?;

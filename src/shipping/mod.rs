@@ -38,14 +38,21 @@ use crate::{config::ShippingConfig, money::Money};
 pub struct Destination {
     /// ISO 3166-1 alpha-2, e.g. `MY`.
     pub country: String,
+    /// State or province as the shopper gives it, e.g. `Sabah`. Matched
+    /// ignoring case.
     #[serde(default)]
     pub state: String,
+    /// Postal code; some carriers price by it.
     #[serde(default)]
     pub postcode: String,
 }
 
 impl Destination {
     /// Uppercases and trims, and checks the country code looks right.
+    /// Compare destinations only in this form.
+    ///
+    /// # Errors
+    /// A message for the client when `country` isn't two ASCII letters.
     pub fn normalized(&self) -> Result<Destination, String> {
         let country = self.country.trim().to_ascii_uppercase();
         if country.len() != 2 || !country.chars().all(|c| c.is_ascii_alphabetic()) {
@@ -60,10 +67,16 @@ impl Destination {
 }
 
 /// How big something is, in millimetres: an item as sold, a box, a parcel.
+///
+/// Which side is which matters only for display: packing turns things to fit.
+/// Check input with [`Size::validate`].
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord, utoipa::ToSchema)]
 pub struct Size {
+    /// Length in millimetres.
     pub length_mm: i32,
+    /// Width in millimetres.
     pub width_mm: i32,
+    /// Height in millimetres.
     pub height_mm: i32,
 }
 
@@ -84,6 +97,7 @@ impl Size {
     /// Nothing measures more than this; anything bigger is a typo.
     pub const MAX_MM: i32 = 3000;
 
+    /// A size from its three sides in millimetres. Doesn't validate.
     #[must_use]
     pub const fn new(length_mm: i32, width_mm: i32, height_mm: i32) -> Self {
         Size {
@@ -108,6 +122,7 @@ impl Size {
         }
     }
 
+    /// Volume in cubic millimetres; i64, so the largest valid size can't overflow.
     #[must_use]
     pub fn volume_mm3(&self) -> i64 {
         i64::from(self.length_mm) * i64::from(self.width_mm) * i64::from(self.height_mm)
@@ -125,7 +140,9 @@ impl Size {
 /// What an adapter needs to price a shipment.
 #[derive(Clone, Debug)]
 pub struct ShipmentRequest {
+    /// The order's currency; options must be priced in it.
     pub currency: Currency,
+    /// Where it's going, already [`Destination::normalized`].
     pub destination: Destination,
     /// What the items weigh together, for rates by weight.
     pub weight_g: i64,
@@ -141,8 +158,11 @@ pub struct ShipmentRequest {
 pub struct ShippingOption {
     /// Stable id the client sends back to choose this option.
     pub id: String,
+    /// Which adapter offered it: `flat_rate`, `easyparcel` or `pickup`.
     pub adapter: String,
+    /// Shown to the shopper, e.g. "J&T Express (3 days)".
     pub name: String,
+    /// What the shopper pays for shipping, in the order's currency.
     pub price: Money,
     /// More for the shopper, e.g. where and when to pick up.
     #[serde(default)]
@@ -165,14 +185,22 @@ impl ShippingOption {
     }
 }
 
+/// Why an adapter couldn't quote.
 #[derive(Debug, thiserror::Error)]
 pub enum ShippingError {
+    /// Reading rates or settings failed.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
+    /// The carrier couldn't be reached or refused; the message says which.
     #[error("shipping provider error: {0}")]
     Provider(String),
 }
 
+/// A way of shipping orders: our own flat rates, a carrier, or pickup.
+///
+/// Implement it for a new carrier, then build it in [`from_config`]
+/// (AGENTS.md, "Adapters behind traits"). Option ids must start with
+/// `id()` and a colon, so checkout can find an option again by its id.
 #[async_trait]
 pub trait ShippingAdapter: Send + Sync {
     /// Short id, used as the prefix of this adapter's option ids.
@@ -214,6 +242,9 @@ pub fn from_config(cfg: &ShippingConfig, db: &PgPool, public_url: Option<&str>) 
 /// Asks the adapters for the switched-on `methods` and merges their options,
 /// cheapest first. A delivery whose adapter doesn't price parcels (flat rates)
 /// goes in the packing most likely cheapest.
+///
+/// # Errors
+/// The first adapter's error stops the whole quote.
 pub async fn quote_all(
     adapters: &[Arc<dyn ShippingAdapter>],
     methods: &[ShippingMethod],

@@ -27,14 +27,20 @@ const IDEMPOTENCY_SCOPE: &str = "order_parcels";
 /// One of an order's parcels, with its booked shipment once there is one.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct OrderParcel {
+    /// The parcel's id, for staff changing or booking it.
     pub id: Uuid,
+    /// What it is and what's in it; its fields appear inline in JSON.
     #[serde(flatten)]
     pub parcel: Parcel,
     /// The courier and tracking, once it's booked.
     pub shipment: Option<ShipmentView>,
 }
 
-/// Keeps the parcels chosen for a new order, in order.
+/// Keeps the parcels chosen for a new order, in order. Call inside the
+/// transaction that places the order.
+///
+/// # Errors
+/// Only database errors.
 pub async fn save(conn: &mut PgConnection, order_id: Uuid, parcels: &[Parcel]) -> Result<(), sqlx::Error> {
     for (position, p) in parcels.iter().enumerate() {
         sqlx::query!(
@@ -59,7 +65,10 @@ pub async fn save(conn: &mut PgConnection, order_id: Uuid, parcels: &[Parcel]) -
     Ok(())
 }
 
-/// The order's parcels, in order, without their shipments.
+/// The order's parcels with their ids, in order, without their shipments.
+///
+/// # Errors
+/// Only database errors.
 pub async fn load(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<(Uuid, Parcel)>, sqlx::Error> {
     let rows = sqlx::query!(
         r#"SELECT id, kind AS "kind: ParcelKind", packaging_id, name, length_mm, width_mm, height_mm, weight_g, contents
@@ -88,6 +97,9 @@ pub async fn load(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<(Uuid, 
 }
 
 /// The order's parcels, in order, each with its booked shipment.
+///
+/// # Errors
+/// Only database errors.
 pub async fn for_order(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<OrderParcel>, sqlx::Error> {
     let parcels = load(&mut *conn, order_id).await?;
     let mut booked = shipments::booked(conn, order_id).await?;
@@ -126,13 +138,18 @@ pub struct NewParcel {
 /// Partial update of a parcel not yet booked.
 #[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 pub struct ParcelPatch {
+    /// What sort of parcel it is.
     pub kind: Option<ParcelKind>,
     /// `null` when it's not one of the shop's flyers or boxes any more.
     #[serde(default, deserialize_with = "double_option")]
     pub packaging_id: Option<Option<Uuid>>,
+    /// New name; can't be blank.
     pub name: Option<String>,
+    /// Outside size, as the courier will measure it.
     pub size: Option<Size>,
+    /// Everything in it, packaging included, in grams.
     pub weight_g: Option<i32>,
+    /// Replaces the contents; SKUs must be on the order.
     pub contents: Option<Vec<ParcelLine>>,
 }
 
@@ -226,15 +243,19 @@ fn packaging_missing(e: sqlx::Error) -> DataError {
 /// had. Either way it holds that parcel's id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Added {
+    /// A new parcel was added.
     Created(Uuid),
+    /// The same request came before; nothing new was added.
     Replayed(Uuid),
 }
 
 /// Why [`add`] refused.
 #[derive(Debug, thiserror::Error)]
 pub enum AddError {
+    /// Invalid parcel, unknown order, or an order already sent.
     #[error(transparent)]
     Data(#[from] DataError),
+    /// The `Idempotency-Key` came before with a different parcel or order.
     #[error("this Idempotency-Key was already used for a different request")]
     IdempotencyMismatch,
 }

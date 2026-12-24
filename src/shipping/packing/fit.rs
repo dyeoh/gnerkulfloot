@@ -25,6 +25,7 @@ pub struct Fit {
 }
 
 impl Fit {
+    /// Whether all `count` items handed to the packer were placed.
     #[must_use]
     pub fn all_placed(&self, count: usize) -> bool {
         self.placed.len() == count

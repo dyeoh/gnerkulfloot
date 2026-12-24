@@ -44,11 +44,16 @@ pub const DEFAULT_MAX_PARCEL_G: i32 = 30_000;
 /// One unit of something to pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
+    /// The SKU it's a unit of; parcels list their contents by it.
     pub sku_id: Uuid,
     /// Names its parcel when it's sent in its own box, e.g. "Wok (32 cm)".
     pub name: String,
+    /// How it travels: soft, in its own box, or needing one of the shop's.
     pub packing: Packing,
+    /// As sold; `None` if nobody has measured it, and then packed as if it
+    /// took no room. Run [`wrap`] before packing.
     pub size: Option<Size>,
+    /// One unit's weight in grams.
     pub weight_g: i32,
 }
 
@@ -91,7 +96,9 @@ pub enum ParcelKind {
 /// How many of one SKU are in a parcel.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash, utoipa::ToSchema)]
 pub struct ParcelLine {
+    /// A SKU on the order.
     pub sku_id: Uuid,
+    /// How many units of it, at least 1.
     pub quantity: i32,
 }
 
@@ -99,6 +106,7 @@ pub struct ParcelLine {
 /// measures them, and what's inside.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash, utoipa::ToSchema)]
 pub struct Parcel {
+    /// Flyer, box, or the item's own box.
     pub kind: ParcelKind,
     /// The flyer or box; `null` for something sent in its own box.
     pub packaging_id: Option<Uuid>,
@@ -108,6 +116,7 @@ pub struct Parcel {
     pub size: Size,
     /// Contents and packaging, in grams.
     pub weight_g: i32,
+    /// What's inside, one line per SKU.
     pub contents: Vec<ParcelLine>,
 }
 
@@ -123,10 +132,13 @@ impl Parcel {
 /// One way to pack an order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
+    /// Every item of the order is in exactly one of these.
     pub parcels: Vec<Parcel>,
 }
 
 impl Plan {
+    /// The parcels' chargeable weights added up, in grams: roughly what a
+    /// courier charges by, ignoring its fee per parcel.
     pub fn chargeable_weight_g(&self) -> i64 {
         self.parcels.iter().map(Parcel::chargeable_weight_g).sum()
     }

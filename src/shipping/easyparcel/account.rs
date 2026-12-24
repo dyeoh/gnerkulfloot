@@ -34,6 +34,7 @@ struct TokenResponse {
 /// The connected account, as an admin sees it.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Connection {
+    /// When an admin last connected it.
     #[serde(with = "time::serde::rfc3339")]
     pub connected_at: OffsetDateTime,
     /// The admin who connected it, if their account still exists.
@@ -44,7 +45,9 @@ pub struct Connection {
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CallbackParams {
+    /// The connect attempt's single-use state, echoed back by EasyParcel.
     pub state: Option<String>,
+    /// The one-time code to trade for tokens, when the admin agreed.
     pub code: Option<String>,
     /// Set instead of `code` when the admin cancelled.
     pub error: Option<String>,
@@ -253,6 +256,9 @@ impl EasyParcel {
     }
 
     /// The connected account, if any.
+    ///
+    /// # Errors
+    /// Only database errors.
     pub async fn connection(&self) -> Result<Option<Connection>, EasyParcelError> {
         Ok(sqlx::query_as!(
             Connection,
@@ -264,12 +270,20 @@ impl EasyParcel {
     }
 
     /// Forgets the account. Shipments already booked stay booked at EasyParcel.
+    ///
+    /// # Errors
+    /// Only database errors.
     pub async fn disconnect(&self) -> Result<(), EasyParcelError> {
         sqlx::query!("DELETE FROM easyparcel_account").execute(&self.db).await?;
         Ok(())
     }
 
-    /// Credit left in the EasyParcel wallet that pays for bookings.
+    /// Credit left in the EasyParcel wallet that pays for bookings, one
+    /// amount per currency the wallet holds.
+    ///
+    /// # Errors
+    /// `NotConnected` or `Reconnect` without a working login; `Rejected` or
+    /// `Unavailable` when EasyParcel refuses or sends something unreadable.
     pub async fn wallet(&self) -> Result<Vec<Money>, EasyParcelError> {
         #[derive(Deserialize)]
         struct Wallet {

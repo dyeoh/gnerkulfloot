@@ -379,6 +379,10 @@ impl EasyParcel {
 
     /// A webhook said a shipment changed: check it on the next pass. The body
     /// is only used to find the shipment, since EasyParcel doesn't sign it.
+    /// A body naming no shipment we know is ignored.
+    ///
+    /// # Errors
+    /// Only database errors.
     pub async fn webhook_hint(&self, body: &Value) -> Result<(), sqlx::Error> {
         let field = |k: &str| {
             body.get(k)

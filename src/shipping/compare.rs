@@ -20,7 +20,9 @@ use crate::{catalog::products::Packing, money::Money};
 /// A destination to price, e.g. Kuala Lumpur.
 #[derive(Clone, Debug)]
 pub struct Place {
+    /// Shown in the report's first column.
     pub label: String,
+    /// The destination's postcode.
     pub postcode: String,
     /// A state name as checkout sends it, e.g. "Kuala Lumpur".
     pub state: String,
@@ -50,7 +52,9 @@ pub fn default_places() -> Vec<Place> {
 /// One destination and weight.
 #[derive(Debug)]
 pub struct Row {
+    /// The place's label.
     pub place: String,
+    /// The parcel weight priced, in grams.
     pub weight_g: i64,
     /// The cheapest flat rate, with its name.
     pub flat: Option<(String, Money)>,

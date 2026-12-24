@@ -45,10 +45,13 @@ const SAMPLE: Measures = Measures {
 /// One courier service EasyParcel offers for a route, as it answers.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Quotation {
+    /// The service and the courier behind it.
     pub courier: Courier,
+    /// What it costs; read it with [`Quotation::price`].
     pub pricing: Pricing,
 }
 
+/// A courier service in a quotation, as EasyParcel describes it.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Courier {
     /// What booking asks for, e.g. `EP-CS050`.
@@ -62,20 +65,26 @@ pub struct Courier {
     /// JSON in a string: `{"type":"days","value":"3"}`.
     #[serde(default)]
     pub delivery_duration: Option<String>,
+    /// The courier collects from the shop (`service_method = "pickup"`).
     #[serde(default)]
     pub is_pickup: bool,
+    /// The shop drops parcels off (`service_method = "dropoff"`).
     #[serde(default)]
     pub is_dropoff: bool,
 }
 
+/// A quotation's price, as EasyParcel sends it: amounts are JSON numbers or
+/// strings, so read them with [`Quotation::price`], never as floats.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Pricing {
+    /// ISO 4217 code; MYR in practice.
     pub currency: String,
     /// Shipping, SST and EasyParcel's optional extras (SMS and email tracking…).
     pub total_amount: Value,
     /// Shipping alone, and its SST: what a booking without extras is charged.
     #[serde(default)]
     pub shipment_price: Option<Value>,
+    /// The SST on `shipment_price`.
     #[serde(default)]
     pub shipment_tax: Option<Value>,
 }
@@ -93,7 +102,12 @@ impl Quotation {
     /// What EasyParcel charges for it.
     ///
     /// We book without EasyParcel's extras (the shop sends its own emails), so
-    /// that's shipping plus SST, not `total_amount`.
+    /// that's shipping plus SST, not `total_amount`. When EasyParcel leaves
+    /// those out, `total_amount` is the best there is.
+    ///
+    /// # Errors
+    /// `Unavailable` for an unknown currency or an amount that isn't a
+    /// decimal number.
     pub fn price(&self) -> Result<Money, EasyParcelError> {
         let currency = Currency::from_code(&self.pricing.currency)
             .ok_or_else(|| EasyParcelError::Unavailable(format!("unknown currency {}", self.pricing.currency)))?;
@@ -138,25 +152,41 @@ impl Quotation {
 }
 
 /// Where parcels go from and to, as EasyParcel prices them.
+///
+/// Build it with [`EasyParcel::route_for`], which checks EasyParcel can
+/// price the destination at all.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Route {
+    /// The shop's ship-from postcode.
     pub origin_postcode: String,
+    /// The ship-from state, as an ISO 3166-2 code, e.g. `MY-13`.
     pub origin_subdivision: String,
+    /// The destination postcode.
     pub postcode: String,
+    /// The destination state, as an ISO 3166-2 code.
     pub subdivision: String,
 }
 
 /// A parcel as EasyParcel is told about it: whole centimetres, rounded up,
 /// and at least 100 g.
+///
+/// Two parcels with the same measures get the same prices, so quotes are
+/// asked for and cached per distinct measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Measures {
+    /// Grams, at least 100.
     pub weight_g: i64,
+    /// Whole centimetres, rounded up, at least 1.
     pub length_cm: i32,
+    /// Whole centimetres, rounded up, at least 1.
     pub width_cm: i32,
+    /// Whole centimetres, rounded up, at least 1.
     pub height_cm: i32,
 }
 
 impl Measures {
+    /// A parcel's measures as EasyParcel is told them: its actual weight
+    /// and its outside size.
     #[must_use]
     pub fn of(parcel: &Parcel) -> Self {
         let cm = |mm: i32| ((mm + 9) / 10).max(1);
