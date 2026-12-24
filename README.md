@@ -361,6 +361,7 @@ gnerkulfloot setup-token                print the first-time setup token, if set
 gnerkulfloot admin create --email E     create an admin account (prompts for the password)
     [--role staff]                      …or a staff account
     [--password-stdin]                  read the password from stdin, for scripts
+gnerkulfloot openapi                    print the OpenAPI document (JSON); needs no config or database
 gnerkulfloot --help
 ```
 
