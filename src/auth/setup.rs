@@ -37,8 +37,7 @@ pub async fn token(db: &PgPool, cfg: &SetupConfig) -> Result<Option<String>, sql
     if let Some(token) = &cfg.token {
         return Ok(Some(token.clone()));
     }
-    let mut bytes = [0u8; 24];
-    getrandom::fill(&mut bytes).expect("the OS random number generator is available");
+    let bytes = session::random_bytes::<24>();
     // ON CONFLICT keeps whichever token was stored first, so instances starting
     // at the same time all end up printing the same one.
     sqlx::query!(

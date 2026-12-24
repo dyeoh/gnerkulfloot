@@ -120,9 +120,9 @@ pub fn from_config(config: &Config) -> anyhow::Result<SignInAdapters> {
                 "auth.sign_in_with.{id}: ids may only use a-z, 0-9, - and _"
             );
             let adapter: Arc<dyn SignInAdapter> = match cfg {
-                SignInConfig::Oidc(c) => Arc::new(Oidc::new(c)),
+                SignInConfig::Oidc(c) => Arc::new(Oidc::new(c)?),
                 SignInConfig::Apple(c) => Arc::new(apple::new(c).with_context(|| format!("auth.sign_in_with.{id}"))?),
-                SignInConfig::Github(c) => Arc::new(Github::new(c)),
+                SignInConfig::Github(c) => Arc::new(Github::new(c)?),
             };
             Ok((id.clone(), adapter))
         })
@@ -158,6 +158,7 @@ pub enum SignInError {
 
 impl SignInError {
     /// Stable code for the storefront to branch on.
+    #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
             SignInError::UnknownProvider => "unknown_provider",
@@ -188,6 +189,7 @@ impl From<SignInError> for AppError {
 }
 
 /// Where the provider sends the browser back to, for provider `id`.
+#[must_use]
 pub fn callback_url(public_url: &str, id: &str) -> String {
     format!("{}/v1/auth/sign-in/{id}/callback", public_url.trim_end_matches('/'))
 }
@@ -198,11 +200,9 @@ pub fn callback_url(public_url: &str, id: &str) -> String {
 pub(crate) fn check_return_to(return_to: &str, allowed_origins: &[String]) -> Option<Url> {
     let url = Url::parse(return_to).ok()?;
     let origin = url.origin().ascii_serialization();
-    let allowed = allowed_origins.iter().any(|o| {
-        Url::parse(o)
-            .map(|o| o.origin().ascii_serialization() == origin)
-            .unwrap_or(false)
-    });
+    let allowed = allowed_origins
+        .iter()
+        .any(|o| Url::parse(o).is_ok_and(|o| o.origin().ascii_serialization() == origin));
     (allowed && url.origin().is_tuple()).then_some(url)
 }
 

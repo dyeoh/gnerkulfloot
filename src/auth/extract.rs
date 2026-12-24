@@ -21,14 +21,17 @@ pub struct BearerToken(pub String);
 impl<S: Send + Sync> FromRequestParts<S> for BearerToken {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, AppError> {
-        parts
-            .headers
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .map(|t| BearerToken(t.trim().to_owned()))
-            .ok_or(AppError::Unauthorized)
+    // Reading a header needs no waiting, so the answer is ready at once.
+    fn from_request_parts(parts: &mut Parts, _: &S) -> impl Future<Output = Result<Self, AppError>> + Send {
+        std::future::ready(
+            parts
+                .headers
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .map(|t| BearerToken(t.trim().to_owned()))
+                .ok_or(AppError::Unauthorized),
+        )
     }
 }
 

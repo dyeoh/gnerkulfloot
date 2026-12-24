@@ -42,16 +42,16 @@ struct GithubEmail {
 }
 
 impl Github {
-    pub fn new(cfg: &GithubConfig) -> Self {
+    pub fn new(cfg: &GithubConfig) -> Result<Self, reqwest::Error> {
         let base = |b: &Option<String>, default: &str| b.as_deref().unwrap_or(default).trim_end_matches('/').to_owned();
-        Self {
+        Ok(Self {
             name: cfg.name.clone(),
             client_id: cfg.client_id.clone(),
             client_secret: cfg.client_secret.clone(),
             web_base: base(&cfg.web_base, WEB),
             api_base: base(&cfg.api_base, API),
-            http: http_client(),
-        }
+            http: http_client()?,
+        })
     }
 
     fn api(&self, path: &str, token: &str) -> reqwest::RequestBuilder {

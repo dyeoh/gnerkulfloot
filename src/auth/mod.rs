@@ -152,7 +152,7 @@ pub async fn login(db: &PgPool, cfg: &AuthConfig, email: &str, password: String)
         let remaining = until - OffsetDateTime::now_utc();
         if remaining > Duration::ZERO {
             return Err(AuthError::Locked {
-                retry_after_secs: remaining.whole_seconds().max(1) as u64,
+                retry_after_secs: u64::try_from(remaining.whole_seconds()).unwrap_or(0).max(1),
             });
         }
     }
@@ -175,7 +175,7 @@ pub async fn login(db: &PgPool, cfg: &AuthConfig, email: &str, password: String)
                WHERE id = $1"#,
             row.id,
             cfg.max_failed_logins,
-            cfg.lockout_minutes as i32,
+            i32::try_from(cfg.lockout_minutes).unwrap_or(i32::MAX),
         )
         .execute(db)
         .await?;

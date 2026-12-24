@@ -7,7 +7,7 @@
 //! them), at most once a minute.
 
 use std::{
-    sync::{Arc, RwLock},
+    sync::{Arc, PoisonError, RwLock},
     time::{Duration, Instant},
 };
 
@@ -95,7 +95,7 @@ fn bool_or_string<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
 }
 
 impl Oidc {
-    pub fn new(cfg: &OidcConfig) -> Self {
+    pub fn new(cfg: &OidcConfig) -> Result<Self, reqwest::Error> {
         Self::build(
             &cfg.name,
             &cfg.issuer,
@@ -104,18 +104,23 @@ impl Oidc {
         )
     }
 
-    pub(super) fn build(name: &str, issuer: &str, client_id: &str, client_secret: ClientSecret) -> Self {
-        Self {
+    pub(super) fn build(
+        name: &str,
+        issuer: &str,
+        client_id: &str,
+        client_secret: ClientSecret,
+    ) -> Result<Self, reqwest::Error> {
+        Ok(Self {
             name: name.to_owned(),
             issuer: issuer.trim_end_matches('/').to_owned(),
             client_id: client_id.to_owned(),
             client_secret,
             extra_params: Vec::new(),
             pkce: true,
-            http: http_client(),
+            http: http_client()?,
             discovery: RwLock::new(None),
             keys: RwLock::new(None),
-        }
+        })
     }
 
     pub(super) fn with_params(mut self, params: &[(&'static str, &'static str)], pkce: bool) -> Self {
@@ -125,7 +130,7 @@ impl Oidc {
     }
 
     async fn discovery(&self) -> Result<Arc<Discovery>, ProviderError> {
-        if let Some(d) = self.discovery.read().expect("lock poisoned").clone() {
+        if let Some(d) = self.discovery.read().unwrap_or_else(PoisonError::into_inner).clone() {
             return Ok(d);
         }
         let url = format!("{}/.well-known/openid-configuration", self.issuer);
@@ -138,7 +143,7 @@ impl Oidc {
             )));
         }
         let doc = Arc::new(doc);
-        *self.discovery.write().expect("lock poisoned") = Some(doc.clone());
+        *self.discovery.write().unwrap_or_else(PoisonError::into_inner) = Some(doc.clone());
         Ok(doc)
     }
 
@@ -149,7 +154,7 @@ impl Oidc {
             None if set.keys.len() == 1 => set.keys.first().cloned(),
             None => None,
         };
-        let cached = self.keys.read().expect("lock poisoned").clone();
+        let cached = self.keys.read().unwrap_or_else(PoisonError::into_inner).clone();
         if let Some((set, _)) = &cached
             && let Some(jwk) = find(set)
         {
@@ -161,7 +166,7 @@ impl Oidc {
             return Err(ProviderError("ID token signed with an unknown key".into()));
         }
         let set: Arc<JwkSet> = Arc::new(self.http.get(jwks_uri).send().await?.error_for_status()?.json().await?);
-        *self.keys.write().expect("lock poisoned") = Some((set.clone(), Instant::now()));
+        *self.keys.write().unwrap_or_else(PoisonError::into_inner) = Some((set.clone(), Instant::now()));
         let jwk = find(&set).ok_or_else(|| ProviderError("ID token signed with an unknown key".into()))?;
         Ok(DecodingKey::from_jwk(&jwk)?)
     }
@@ -193,12 +198,11 @@ impl Oidc {
     }
 }
 
-pub(super) fn http_client() -> reqwest::Client {
+pub(super) fn http_client() -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .user_agent("gnerkulfloot")
         .build()
-        .expect("building an HTTP client with static settings cannot fail")
 }
 
 /// A PKCS#8 EC private key, as Apple's `.p8` files are. Accepts `\n` escapes,
