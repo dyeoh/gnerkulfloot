@@ -9,30 +9,49 @@ use axum::{
 };
 use serde::Serialize;
 
+/// What a handler failed with, and so which problem response the client
+/// gets. Module errors convert into it with `From`, so handlers use `?`.
+/// The `String`s are the problem's `detail`, shown to clients: never put
+/// internal error text in them.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
+    /// 404, which is also what `sqlx::Error::RowNotFound` becomes.
     #[error("not found")]
     NotFound,
+    /// 400, with the message as `detail`.
     #[error("{0}")]
     BadRequest(String),
+    /// 401, with `WWW-Authenticate: Bearer`.
     #[error("authentication required")]
     Unauthorized,
+    /// 403: logged in, but not allowed.
     #[error("not allowed")]
     Forbidden,
+    /// 409, with the message as `detail`.
     #[error("{0}")]
     Conflict(String),
     /// A rejection with machine-readable details for the client, added to the
     /// problem body as extra members (e.g. `{"sku_id": …, "available": 2}`).
     #[error("{detail}")]
     Rejected {
+        /// The response status.
         status: StatusCode,
+        /// Human-readable; storefronts must not branch on it.
         detail: String,
+        /// Extra members, always including a stable `code` to branch on.
         extra: serde_json::Map<String, serde_json::Value>,
     },
+    /// 415, e.g. an image upload in a format we don't take.
     #[error("{0}")]
     UnsupportedMediaType(String),
+    /// 429, with `Retry-After`.
     #[error("too many requests")]
-    RateLimited { retry_after_secs: u64 },
+    RateLimited {
+        /// Seconds the client should wait.
+        retry_after_secs: u64,
+    },
+    /// 500: the error is logged with the request id, and the client gets a
+    /// generic message.
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -50,12 +69,17 @@ impl From<sqlx::Error> for AppError {
 /// tax rules), which only ever fail in these few ways.
 #[derive(Debug, thiserror::Error)]
 pub enum DataError {
+    /// No row with that id. 404.
     #[error("not found")]
     NotFound,
+    /// The request failed validation; the message says why. 400.
     #[error("{0}")]
     InvalidInput(String),
+    /// It would clash with existing data (a duplicate, or something still
+    /// in use); the message says what. 409.
     #[error("{0}")]
     Conflict(String),
+    /// The database failed. 500.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
