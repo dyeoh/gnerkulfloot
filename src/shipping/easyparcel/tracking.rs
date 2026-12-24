@@ -43,7 +43,7 @@ struct Tracked {
 }
 
 #[derive(Deserialize)]
-#[allow(clippy::struct_field_names, reason = "the fields are EasyParcel's JSON names")]
+#[expect(clippy::struct_field_names, reason = "the fields are EasyParcel's JSON names")]
 struct Event {
     event_date: Option<String>,
     shipment_status_code: Option<i32>,
@@ -52,7 +52,7 @@ struct Event {
 }
 
 #[derive(Deserialize)]
-#[allow(clippy::struct_field_names, reason = "the fields are EasyParcel's JSON names")]
+#[expect(clippy::struct_field_names, reason = "the fields are EasyParcel's JSON names")]
 struct Details {
     shipment_number: Option<String>,
     order_number: Option<String>,

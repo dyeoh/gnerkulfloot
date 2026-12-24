@@ -116,7 +116,7 @@ fn packed_extent(sizes: &[Size]) -> Option<Size> {
     for room in [1.3, 2.0] {
         // A cube with `room` times the volume. Volumes are under 2^35 mm³
         // (3 m a side), exact as f64, and the side fits an i32 easily.
-        #[allow(
+        #[expect(
             clippy::cast_precision_loss,
             clippy::cast_possible_truncation,
             reason = "volumes and sides are far inside both types' exact ranges"
@@ -148,7 +148,7 @@ pub fn suggest(baskets: &[Basket], count: usize, padding_mm: i32) -> Suggestion 
     choose(baskets, count, padding_mm, EXHAUSTIVE_LIMIT)
 }
 
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one search; its closures share the cost tables built at the top"
 )]

@@ -75,7 +75,7 @@ pub struct Size {
 #[must_use]
 pub fn kilograms(grams: i64) -> f64 {
     // Exact for any weight under 2^53 g (nine billion tonnes).
-    #[allow(clippy::cast_precision_loss, reason = "parcel weights are far below 2^53 g")]
+    #[expect(clippy::cast_precision_loss, reason = "parcel weights are far below 2^53 g")]
     let grams = grams as f64;
     grams / 1000.0
 }

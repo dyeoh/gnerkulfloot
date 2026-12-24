@@ -548,7 +548,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[allow(
+    #[expect(
         clippy::result_large_err,
         reason = "figment::Jail's closure signature is fixed by the crate"
     )]
@@ -566,7 +566,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         clippy::result_large_err,
         reason = "figment::Jail's closure signature is fixed by the crate"
     )]
@@ -581,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         clippy::result_large_err,
         reason = "figment::Jail's closure signature is fixed by the crate"
     )]
@@ -618,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    #[allow(
+    #[expect(
         clippy::result_large_err,
         reason = "figment::Jail's closure signature is fixed by the crate"
     )]

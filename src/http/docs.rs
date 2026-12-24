@@ -76,31 +76,31 @@ impl Modify for SecuritySchemes {
 // spec; they're never constructed, hence `expect(dead_code)`.
 
 /// The request was malformed or failed validation; `detail` says why.
-#[allow(dead_code, reason = "only describes an AppError body in the spec; never built")]
+#[expect(dead_code, reason = "only describes an AppError body in the spec; never built")]
 #[derive(ToResponse)]
 #[response(content_type = "application/problem+json")]
 pub struct BadRequest(Problem);
 
 /// No session token, or it has expired.
-#[allow(dead_code, reason = "only describes an AppError body in the spec; never built")]
+#[expect(dead_code, reason = "only describes an AppError body in the spec; never built")]
 #[derive(ToResponse)]
 #[response(content_type = "application/problem+json", headers(("WWW-Authenticate" = String)))]
 pub struct Unauthorized(Problem);
 
 /// Logged in, but this account's role isn't allowed to do this.
-#[allow(dead_code, reason = "only describes an AppError body in the spec; never built")]
+#[expect(dead_code, reason = "only describes an AppError body in the spec; never built")]
 #[derive(ToResponse)]
 #[response(content_type = "application/problem+json")]
 pub struct Forbidden(Problem);
 
 /// Nothing with that id (or slug) exists, or the caller may not see it.
-#[allow(dead_code, reason = "only describes an AppError body in the spec; never built")]
+#[expect(dead_code, reason = "only describes an AppError body in the spec; never built")]
 #[derive(ToResponse)]
 #[response(content_type = "application/problem+json")]
 pub struct NotFound(Problem);
 
 /// Too many requests from this client; wait `Retry-After` seconds.
-#[allow(dead_code, reason = "only describes an AppError body in the spec; never built")]
+#[expect(dead_code, reason = "only describes an AppError body in the spec; never built")]
 #[derive(ToResponse)]
 #[response(
     content_type = "application/problem+json",

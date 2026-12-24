@@ -47,7 +47,7 @@ pub fn random_bytes<const N: usize>() -> [u8; N] {
     // Every caller would turn this error into a 500 at best, and a host with
     // no entropy can't run the shop at all: failing loudly here is the same
     // outcome, in one place instead of a dozen.
-    #[allow(
+    #[expect(
         clippy::expect_used,
         reason = "no secure fallback exists without an OS random source"
     )]

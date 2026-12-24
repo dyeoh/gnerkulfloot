@@ -79,7 +79,7 @@ impl FakeProvider {
     }
 
     /// An ID token signed by this issuer.
-    #[allow(
+    #[expect(
         clippy::unused_self,
         clippy::needless_pass_by_value,
         reason = "reads as this issuer signing a token, from claims the test is done with"

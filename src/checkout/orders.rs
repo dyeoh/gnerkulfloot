@@ -177,7 +177,7 @@ fn validate_idempotency_key(key: &str) -> Result<(), CheckoutError> {
 /// `OutOfStock` / `Unavailable` for a problem line, `ShippingUnavailable` when
 /// nothing ships to the address, `IdempotencyMismatch` when a key is reused
 /// for a different request.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "one use case, one transaction: its steps share it and read best in order"
 )]

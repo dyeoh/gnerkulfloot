@@ -177,7 +177,7 @@ async fn main() -> anyhow::Result<()> {
 
 /// Writes a command's answer for whoever ran it: a person, or a script
 /// reading stdout (e.g. capturing the setup token).
-#[allow(
+#[expect(
     clippy::print_stdout,
     reason = "a CLI command's answer belongs on stdout; logs go through tracing"
 )]

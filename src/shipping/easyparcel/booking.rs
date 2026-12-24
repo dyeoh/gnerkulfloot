@@ -295,7 +295,7 @@ impl EasyParcel {
     /// until the sweep learns from EasyParcel whether they went through. When
     /// EasyParcel refuses some parcels and books the rest, the booked ones are
     /// kept and the refusal returned: booking again books the others.
-    #[allow(
+    #[expect(
         clippy::too_many_lines,
         reason = "rows written before EasyParcel is called and settled after; kept together so that order is plain"
     )]

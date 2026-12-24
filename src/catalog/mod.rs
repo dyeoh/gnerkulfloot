@@ -118,7 +118,7 @@ pub(crate) fn require_name(name: &str) -> Result<String, CatalogError> {
 /// Lets a PATCH body tell "field missing" (leave alone) from `null` (clear it):
 /// missing → `None`, `null` → `Some(None)`, value → `Some(Some(v))`.
 /// Use with `#[serde(default, deserialize_with = "double_option")]`.
-#[allow(
+#[expect(
     clippy::option_option,
     reason = "missing, null and a value are three different PATCH requests"
 )]

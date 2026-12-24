@@ -128,7 +128,7 @@ pub(crate) fn merge_lines(
 /// `Unavailable` for a SKU that isn't for sale in this currency,
 /// `OverOrderLimit` for more of one than an order may take,
 /// `UnknownShippingOption` if the chosen option doesn't apply.
-#[allow(
+#[expect(
     clippy::too_many_lines,
     reason = "lines, then shipping, then tax, in order; split up, each part would take a dozen of the others' values"
 )]
@@ -291,7 +291,7 @@ pub async fn quote(db: &PgPool, pricing: &Pricing<'_>, req: QuoteRequest) -> Res
     )
 }
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "each is one finished piece of the quote; a struct built only to call this would just rename them"
 )]

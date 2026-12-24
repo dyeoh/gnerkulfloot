@@ -422,6 +422,11 @@ every endpoint is annotated.
 - **`///` on every public item**: what it does and *why it exists*, not a narration
   of the code. Add `# Errors` when the failure cases aren't obvious from the
   types, and an `# Examples` block for small public helpers like `Money`.
+- **Lint exceptions say why.** Fix what a lint finds rather than silencing
+  it. When the code is right as it is, mark that one spot with
+  `#[expect(clippy::lint, reason = "…")]`, so the exception is explained and
+  fails once it's no longer needed. `#[allow]` (with a `reason`) is only for
+  code where the lint may or may not fire, like helpers shared by test files.
 - **Inline comments explain intent and invariants**, the things the code can't say
   by itself. Good: `// Lock SKUs in id order so concurrent orders can't deadlock.`
   Bad: `// loop over lines`.
@@ -526,6 +531,8 @@ pull request anyway.
 |---|---|---|
 | Code is formatted | `cargo fmt --check` (CI `check`, `just check`) | `rustfmt.toml` |
 | No clippy warnings | `cargo clippy --all-targets -- -D warnings` (CI `check`, `just check`) | `.github/workflows/ci.yml`, `justfile` |
+| Lint standard: pedantic clippy; no `unwrap`/`expect`/`panic!`/`todo!` outside tests; no `print!`/`dbg!` (log with `tracing`); no `unsafe` | clippy and rustc, via the line above | `Cargo.toml` `[lints]`, `clippy.toml` |
+| Every lint exception says why: `#[expect(lint, reason = "…")]`, `#[allow]` only where `expect` can't work | clippy `allow_attributes_without_reason` (deny), `allow_attributes` | `Cargo.toml` `[lints]` |
 | `.sqlx/` matches the queries | `cargo sqlx prepare --check` (CI `check`, `just check`) | `.sqlx/` |
 | Tests pass | `cargo test` (CI `check`, `just check`) | `tests/`, `#[cfg(test)]` |
 | No known-vulnerable or unmaintained crates, allowed licences only, crates.io only | `cargo deny check` (CI `deny`, `just check`) | `deny.toml` |

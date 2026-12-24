@@ -61,3 +61,45 @@ proptest = "1"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# The lint standard (AGENTS.md, "Rules and what enforces them"). CI runs
+# clippy with `-D warnings`, so "warn" fails there too; it stays a warning
+# locally only so a half-finished change still builds. Every allow here says
+# why, and every `#[expect]`/`#[allow]` in the code must give a `reason`.
+[lints.rust]
+unsafe_code = "forbid"
+# Public items document how to use them (AGENTS.md, "Doc style"). Off until
+# the existing items are documented; switched on later in this series.
+missing_docs = "allow"
+unused_import_braces = "warn"
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+let_underscore_drop = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Its fix turns `assert!(list.is_empty())` into `assert_eq!(list, [] as [T; 0])`,
+# which reads worse for a failure message that is barely better.
+assert_is_empty = "allow"
+# Pedantic, but off until the existing functions have `# Errors` and
+# `# Panics` sections; switched on with `missing_docs`.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+# A panic in a request handler or a job loses work that should have become
+# an error response or a retry. Tests may panic (clippy.toml).
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+# Output goes through `tracing`, so it reaches the log shipper in the format
+# the deployment chose. A CLI command's answer is the exception, marked where
+# it's printed.
+print_stdout = "deny"
+print_stderr = "deny"
+# Every exception to a lint says why, and is an `expect` (which fails once
+# the exception is no longer needed) unless it can't be.
+allow_attributes_without_reason = "deny"
+allow_attributes = "warn"
