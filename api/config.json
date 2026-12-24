@@ -1,0 +1,969 @@
+{
+  "$defs": {
+    "AppleConfig": {
+      "description": "`adapter = \"apple\"` under `[auth.sign_in_with.<id>]`. The client secret\nis signed with `private_key` for each sign-in, so there's none to copy.",
+      "properties": {
+        "client_id": {
+          "description": "The Services ID (e.g. `com.example.shop.web`), not the App ID.",
+          "type": "string"
+        },
+        "issuer": {
+          "default": null,
+          "description": "Overrides Apple's issuer address; only for tests.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key_id": {
+          "description": "The ID of the \"Sign in with Apple\" key.",
+          "type": "string"
+        },
+        "name": {
+          "default": "Apple",
+          "description": "Shown on the button. Default `\"Apple\"`.",
+          "type": "string"
+        },
+        "private_key": {
+          "description": "That key's `.p8` file contents (`-----BEGIN PRIVATE KEY-----…`).",
+          "type": "string"
+        },
+        "team_id": {
+          "description": "Your Apple developer Team ID.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "team_id",
+        "key_id",
+        "private_key"
+      ],
+      "type": "object"
+    },
+    "AuthConfig": {
+      "description": "Login and session behaviour. Not `Debug`: `sign_in_with` holds client secrets.",
+      "properties": {
+        "customer_accounts": {
+          "default": false,
+          "description": "Let shoppers register and log in. Off means guest checkout only; staff\nand admin logins work either way.",
+          "type": "boolean"
+        },
+        "lockout_minutes": {
+          "default": 15,
+          "description": "How long a locked account stays locked. Default 15.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "max_failed_logins": {
+          "default": 5,
+          "description": "Consecutive wrong passwords before an account is locked for a while.\nDefault 5.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "min_password_length": {
+          "default": 10,
+          "description": "Fewest characters a new password may have. Default 10. Length is the\nonly rule; there are no composition rules.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session_ttl_hours": {
+          "default": 720,
+          "description": "How long a login stays valid.\nDefault 720 (30 days).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "sign_in_with": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SignInConfig"
+          },
+          "default": {},
+          "description": "\"Sign in with …\" options, keyed by an id of your choosing (`google`),\nwhich appears in URLs. Leave empty to switch the feature off.",
+          "type": "object"
+        },
+        "verify_email_ttl_hours": {
+          "default": 24,
+          "description": "How long a confirmation link works. At least 1.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "verify_email_url": {
+          "default": null,
+          "description": "The storefront page that confirms an email address; `{token}` is\nreplaced. Without it, password accounts can't confirm their email and so\nnever see the guest orders placed with it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "CheckoutConfig": {
+      "description": "Checkout and order behaviour.",
+      "properties": {
+        "max_lines": {
+          "default": 100,
+          "description": "Most different items (SKUs) in one basket. Default 100.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_quantity": {
+          "default": 999,
+          "description": "Most of one item in one basket, after repeated lines are added\ntogether. Default 999. A SKU's own `max_per_order` may be lower.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "max_unpaid_per_client": {
+          "default": 3,
+          "description": "How many orders awaiting payment one client (an IP address, or an IPv6\n/64) may hold at once, so nobody can tie up stock with orders they never\npay for. Staff placing orders aren't counted.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "payment_window_minutes": {
+          "default": 1440,
+          "description": "How long an unpaid order holds its stock before it expires. Generous by\ndefault because payments are confirmed by hand until an automatic payment\nadapter is set up; lower it (e.g. to 30) once confirmation is automatic.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "DatabaseConfig": {
+      "description": "Postgres connection settings. Deliberately not `Debug`: the URL holds a password.",
+      "properties": {
+        "max_connections": {
+          "default": 20,
+          "description": "Most connections this instance opens at once. Default 20. Multiply by\nthe number of instances to stay under Postgres's `max_connections`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "description": "`postgres://user:password@host:5432/dbname`. Required; usually set\nas `GNK__DATABASE__URL` so the password stays out of the file.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "EasyParcelConfig": {
+      "description": "An app registered in EasyParcel's Developer Hub. Which EasyParcel account\n(sandbox or live) it acts for is chosen when an admin connects it.",
+      "properties": {
+        "api_base": {
+          "default": null,
+          "description": "Overrides EasyParcel's address; only for tests.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_id": {
+          "description": "The app's client id from EasyParcel's Developer Hub.",
+          "type": "string"
+        },
+        "client_secret": {
+          "description": "The app's client secret. Keep it in an env var.",
+          "type": "string"
+        },
+        "quote_timeout_secs": {
+          "default": 5,
+          "description": "How long checkout waits for live prices before showing the other options without them.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "token_key": {
+          "description": "32 random bytes, base64: encrypts the EasyParcel tokens kept in the\ndatabase, so a database leak alone doesn't hand out wallet access.\nGenerate one with `openssl rand -base64 32`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "client_secret",
+        "token_key"
+      ],
+      "type": "object"
+    },
+    "GithubConfig": {
+      "description": "`adapter = \"github\"` under `[auth.sign_in_with.<id>]`: a GitHub OAuth app,\nwith `<public_url>/v1/auth/sign-in/<id>/callback` as its callback URL.",
+      "properties": {
+        "api_base": {
+          "default": null,
+          "description": "Overrides GitHub's API address; only for tests.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client_id": {
+          "description": "The OAuth app's client id.",
+          "type": "string"
+        },
+        "client_secret": {
+          "description": "The OAuth app's client secret. Keep it in an env var.",
+          "type": "string"
+        },
+        "name": {
+          "default": "GitHub",
+          "description": "Shown on the button. Default `\"GitHub\"`.",
+          "type": "string"
+        },
+        "web_base": {
+          "default": null,
+          "description": "Override GitHub's addresses; only for tests.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "client_id",
+        "client_secret"
+      ],
+      "type": "object"
+    },
+    "HitpayConfig": {
+      "description": "`[payments] adapter = \"hitpay\"`: HitPay's keys and options.",
+      "properties": {
+        "api_base": {
+          "default": null,
+          "description": "Overrides the API address; only for tests.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "api_key": {
+          "description": "From the HitPay dashboard: Settings → API Keys.",
+          "type": "string"
+        },
+        "payment_methods": {
+          "default": [],
+          "description": "Limit the methods offered, e.g. `[\"duitnow\", \"touch_n_go\", \"card\"]`.\nEmpty offers everything enabled in the HitPay dashboard.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "return_url": {
+          "description": "Where HitPay sends the shopper after paying. `{order_id}` is replaced.\nOnly for the shopper's convenience: orders are marked paid by webhook.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sandbox": {
+          "description": "Required, no default: forgetting to switch it in either direction\neither takes fake payments in production or real money in testing.",
+          "type": "boolean"
+        },
+        "webhook_salt": {
+          "description": "The salt of the webhook endpoint registered under Developers → Webhooks\n(not the API key's salt).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "api_key",
+        "webhook_salt",
+        "sandbox"
+      ],
+      "type": "object"
+    },
+    "LogFormat": {
+      "description": "How log lines are written (`server.log_format`).",
+      "oneOf": [
+        {
+          "const": "text",
+          "description": "Human-readable, for local development.",
+          "type": "string"
+        },
+        {
+          "const": "json",
+          "description": "One JSON object per line, for log shippers in production.",
+          "type": "string"
+        }
+      ]
+    },
+    "MailConfig": {
+      "description": "Outgoing email.",
+      "properties": {
+        "transactional": {
+          "$ref": "#/$defs/MailTransportConfig",
+          "default": {
+            "adapter": "log",
+            "from": "Shop <shop@localhost>"
+          },
+          "description": "Order and account emails. (Marketing gets its own transport later, so\nbulk mail can't hurt the reputation of the address orders come from.)"
+        }
+      },
+      "type": "object"
+    },
+    "MailTransportConfig": {
+      "description": "How one kind of email is sent, picked with `adapter`. Not `Debug`: holds a password.",
+      "oneOf": [
+        {
+          "description": "Writes emails to the log instead of sending them. For development.",
+          "properties": {
+            "adapter": {
+              "const": "log",
+              "type": "string"
+            },
+            "from": {
+              "default": "Shop <shop@localhost>",
+              "description": "The sender written in the log. Default `\"Shop <shop@localhost>\"`.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapter"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Any SMTP server: Google Workspace, Amazon SES, Mailgun, Brevo, your own…",
+          "properties": {
+            "adapter": {
+              "const": "smtp",
+              "type": "string"
+            },
+            "from": {
+              "description": "e.g. `\"Kuih Shop <orders@example.com>\"`.",
+              "type": "string"
+            },
+            "host": {
+              "description": "The SMTP server's hostname, e.g. `smtp.gmail.com`.",
+              "type": "string"
+            },
+            "password": {
+              "description": "Login password. Keep it in an env var.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "port": {
+              "default": 587,
+              "description": "Default 587. Use 465 with `security = \"tls\"`.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reply_to": {
+              "description": "Where replies go, if not to `from`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "security": {
+              "$ref": "#/$defs/SmtpSecurity",
+              "default": "starttls",
+              "description": "`starttls` (default), `tls` or `none`. See [`SmtpSecurity`]."
+            },
+            "timeout_secs": {
+              "default": 30,
+              "description": "How long one email may take to send, connecting included, before\nit counts as failed and is retried.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "username": {
+              "description": "Login name. Without both `username` and `password`, mail is sent\nwithout logging in.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "adapter",
+            "host",
+            "from"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OidcConfig": {
+      "description": "`adapter = \"oidc\"` under `[auth.sign_in_with.<id>]`: any OpenID Connect\nprovider. Register `<public_url>/v1/auth/sign-in/<id>/callback` as the\nredirect URI with the provider.",
+      "properties": {
+        "client_id": {
+          "description": "The client (application) id the provider issued.",
+          "type": "string"
+        },
+        "client_secret": {
+          "description": "The client secret the provider issued. Keep it in an env var.",
+          "type": "string"
+        },
+        "issuer": {
+          "description": "e.g. `https://accounts.google.com`. Endpoints and keys are discovered from it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Shown on the button, e.g. \"Google\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "issuer",
+        "client_id",
+        "client_secret"
+      ],
+      "type": "object"
+    },
+    "PaymentsConfig": {
+      "description": "How shoppers pay online, picked with `adapter`. Not `Debug`: holds secrets.",
+      "oneOf": [
+        {
+          "description": "No online payments: orders wait until staff mark them paid (cash, bank\ntransfer…).",
+          "properties": {
+            "adapter": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapter"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/HitpayConfig",
+          "description": "HitPay hosted checkout: DuitNow QR, Touch 'n Go, cards and more,\nconfirmed automatically by signed webhook.",
+          "properties": {
+            "adapter": {
+              "const": "hitpay",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapter"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Quota": {
+      "description": "One rate-limit tier: `{ per_minute = 10, burst = 5 }`.",
+      "properties": {
+        "burst": {
+          "description": "Requests a fresh client may make at once before the rate applies.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_minute": {
+          "description": "Sustained rate: requests a client earns back per minute.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "per_minute",
+        "burst"
+      ],
+      "type": "object"
+    },
+    "RateLimitConfig": {
+      "description": "Request rate limits per client IP. Each tier allows `burst` requests at once,\nrefilling at `per_minute`.",
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/Quota",
+          "default": {
+            "burst": 5,
+            "per_minute": 10
+          },
+          "description": "Login, registration and first-time setup: the endpoints worth brute-forcing."
+        },
+        "enabled": {
+          "default": true,
+          "description": "Default true. Off only behind something else that limits requests.",
+          "type": "boolean"
+        },
+        "global": {
+          "$ref": "#/$defs/Quota",
+          "default": {
+            "burst": 100,
+            "per_minute": 300
+          },
+          "description": "Every request."
+        },
+        "orders": {
+          "$ref": "#/$defs/Quota",
+          "default": {
+            "burst": 5,
+            "per_minute": 10
+          },
+          "description": "Placing orders. Each order holds stock, so this stops a script from\ntying up a product's whole stock with orders it never pays for."
+        },
+        "quotes": {
+          "$ref": "#/$defs/Quota",
+          "default": {
+            "burst": 20,
+            "per_minute": 60
+          },
+          "description": "Quoting a basket. Anyone can, and packing a basket into parcels is CPU\nwork, so it's kept well under the global budget."
+        }
+      },
+      "type": "object"
+    },
+    "Rounding": {
+      "description": "How to round when a calculation lands between two minor units.",
+      "oneOf": [
+        {
+          "const": "half_up",
+          "description": "0.5 rounds away from zero. What most people expect on a receipt.",
+          "type": "string"
+        },
+        {
+          "const": "half_even",
+          "description": "0.5 rounds to the nearest even unit (\"banker's rounding\"). Some tax rules require it.",
+          "type": "string"
+        }
+      ]
+    },
+    "ServerConfig": {
+      "description": "HTTP server behaviour.",
+      "properties": {
+        "api_docs": {
+          "default": true,
+          "description": "Serve the OpenAPI spec at `/openapi.json` and a browsable reference at `/docs`.",
+          "type": "boolean"
+        },
+        "bind": {
+          "default": "0.0.0.0:8080",
+          "description": "Address and port to listen on. Default `0.0.0.0:8080`.",
+          "type": "string"
+        },
+        "body_limit_bytes": {
+          "default": 10485760,
+          "description": "Upper bound on any request body, and the limit for image uploads, the\nlargest legitimate bodies.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cors_origins": {
+          "default": [],
+          "description": "Browser origins allowed to call the API (your storefront). Empty means no CORS.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "json_body_limit_bytes": {
+          "default": 65536,
+          "description": "The limit for every other body (JSON). Much smaller, so floods of big\nbodies cost little to turn away.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_format": {
+          "$ref": "#/$defs/LogFormat",
+          "default": "text",
+          "description": "`text` (default) or `json`. See [`LogFormat`]."
+        },
+        "migrate_on_start": {
+          "default": true,
+          "description": "Run pending migrations on startup. Safe with many instances: sqlx takes an advisory lock.",
+          "type": "boolean"
+        },
+        "public_url": {
+          "default": null,
+          "description": "Where browsers reach this API, e.g. `https://api.example.com`. Needed for\nsign-in with Google/Apple/GitHub: providers send people back to it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "request_timeout_secs": {
+          "default": 30,
+          "description": "Requests running longer than this are cut off with 408.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trusted_proxies": {
+          "default": [],
+          "description": "Proxies/load balancers whose `X-Forwarded-For` header we believe, as CIDRs\n(e.g. `10.0.0.0/8`). Anyone else could forge the header to dodge rate limits.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "SetupConfig": {
+      "description": "First-time setup. Not `Debug`: it may hold the setup token.",
+      "properties": {
+        "token": {
+          "default": null,
+          "description": "Use this setup token instead of a generated one. Handy for automated\ndeployments; otherwise leave unset and read the token from the logs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ShippingConfig": {
+      "description": "What the server can ship with. Which methods checkout actually offers is\na shipping setting admins switch (`/v1/admin/shipping/settings`).\nNot `Debug`: `easyparcel` holds secrets.",
+      "properties": {
+        "adapters": {
+          "description": "No longer used: methods are switched in the admin. Read only so startup\ncan say so.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "writeOnly": true
+        },
+        "easyparcel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EasyParcelConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Makes EasyParcel available for admins to switch on."
+        }
+      },
+      "type": "object"
+    },
+    "ShopConfig": {
+      "description": "Shop-wide defaults.",
+      "properties": {
+        "default_currency": {
+          "default": "USD",
+          "description": "Currency used when a request doesn't ask for one. Any ISO 4217 code.\nDefault `USD`.",
+          "type": "string"
+        },
+        "name": {
+          "default": "gnerkulfloot",
+          "description": "Shown in email subjects and bodies. Default `\"gnerkulfloot\"`.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "SignInConfig": {
+      "description": "One \"Sign in with …\" option, picked with `adapter`. Not `Debug`: holds secrets.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/OidcConfig",
+          "description": "Any OpenID Connect provider: Google, Microsoft, Keycloak, Auth0…",
+          "properties": {
+            "adapter": {
+              "const": "oidc",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapter"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/AppleConfig",
+          "description": "Sign in with Apple. OpenID Connect, but with a client secret signed by\nyour own key instead of a fixed one.",
+          "properties": {
+            "adapter": {
+              "const": "apple",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapter"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/GithubConfig",
+          "description": "GitHub, which speaks plain OAuth 2 rather than OpenID Connect.",
+          "properties": {
+            "adapter": {
+              "const": "github",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapter"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SmtpSecurity": {
+      "description": "How the SMTP connection is encrypted (`security`).",
+      "oneOf": [
+        {
+          "const": "starttls",
+          "description": "Plain connection upgraded to TLS (port 587). What most providers expect.",
+          "type": "string"
+        },
+        {
+          "const": "tls",
+          "description": "TLS from the first byte (port 465).",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "No encryption. Only for a local test server such as Mailpit.",
+          "type": "string"
+        }
+      ]
+    },
+    "StorageConfig": {
+      "description": "Where uploaded images are stored, picked with `adapter`. Not `Debug`: holds keys.",
+      "oneOf": [
+        {
+          "description": "A directory on this server, served by the app at `/media`. Fine for one\ninstance; with several, use `s3` so every instance sees every image.",
+          "properties": {
+            "adapter": {
+              "const": "local",
+              "type": "string"
+            },
+            "path": {
+              "default": "media",
+              "description": "Directory the images are written to. Default `media`, relative to\nthe working directory. Must be writable, and kept across restarts.",
+              "type": "string"
+            },
+            "public_base_url": {
+              "default": "/media",
+              "description": "Where browsers fetch files from. Make it absolute (`https://api.example.com/media`)\nwhen the storefront runs on another domain.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapter"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Any S3-compatible bucket: AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO.",
+          "properties": {
+            "access_key_id": {
+              "description": "Access key with read and write rights on the bucket.",
+              "type": "string"
+            },
+            "adapter": {
+              "const": "s3",
+              "type": "string"
+            },
+            "allow_http": {
+              "default": false,
+              "description": "Needed for MinIO over plain http in development.",
+              "type": "boolean"
+            },
+            "bucket": {
+              "description": "The bucket's name.",
+              "type": "string"
+            },
+            "endpoint": {
+              "description": "Leave unset for AWS. R2: `https://<account>.r2.cloudflarestorage.com`.\nSpaces: `https://<region>.digitaloceanspaces.com`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "public_base_url": {
+              "description": "Public URL of the bucket or its CDN; image URLs are built from it.",
+              "type": "string"
+            },
+            "region": {
+              "description": "`auto` for R2; the datacenter (e.g. `sgp1`) for DO Spaces.",
+              "type": "string"
+            },
+            "secret_access_key": {
+              "description": "The access key's secret. Keep it in an env var.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapter",
+            "bucket",
+            "region",
+            "access_key_id",
+            "secret_access_key",
+            "public_base_url"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TaxConfig": {
+      "description": "Tax fallback when no tax rule matches the destination.",
+      "properties": {
+        "default_name": {
+          "default": "Tax",
+          "description": "Label shown on orders, e.g. \"SST\" or \"GST\".",
+          "type": "string"
+        },
+        "default_rate_bp": {
+          "default": 0,
+          "description": "Hundredths of a percent: 6% = 600. Zero for shops not registered for tax.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "prices_include_tax": {
+          "default": false,
+          "description": "True when shelf prices already include tax (common for consumer shops),\nfalse when tax is added on top at checkout.",
+          "type": "boolean"
+        },
+        "rounding": {
+          "$ref": "#/$defs/Rounding",
+          "default": "half_up",
+          "description": "How tax is rounded to the currency's minor unit: `half_up` (default)\nor `half_even`."
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Root configuration for one gnerkulfloot instance.\n\nBuild one with [`Config::load`]. Every section but `[database]` may be left\nout, and then takes its defaults; `database.url` has no default.",
+  "properties": {
+    "auth": {
+      "$ref": "#/$defs/AuthConfig",
+      "default": {
+        "customer_accounts": false,
+        "lockout_minutes": 15,
+        "max_failed_logins": 5,
+        "min_password_length": 10,
+        "session_ttl_hours": 720,
+        "sign_in_with": {},
+        "verify_email_ttl_hours": 24,
+        "verify_email_url": null
+      },
+      "description": "`[auth]`: passwords, sessions, customer accounts and \"Sign in with …\"."
+    },
+    "checkout": {
+      "$ref": "#/$defs/CheckoutConfig",
+      "default": {
+        "max_lines": 100,
+        "max_quantity": 999,
+        "max_unpaid_per_client": 3,
+        "payment_window_minutes": 1440
+      },
+      "description": "`[checkout]`: order limits and how long unpaid orders hold stock."
+    },
+    "database": {
+      "$ref": "#/$defs/DatabaseConfig",
+      "description": "`[database]`: required, for `database.url`."
+    },
+    "mail": {
+      "$ref": "#/$defs/MailConfig",
+      "default": {
+        "transactional": {
+          "adapter": "log",
+          "from": "Shop <shop@localhost>"
+        }
+      },
+      "description": "`[mail]`: how emails are sent."
+    },
+    "payments": {
+      "$ref": "#/$defs/PaymentsConfig",
+      "default": {
+        "adapter": "none"
+      },
+      "description": "`[payments]`: the online payment adapter, if any."
+    },
+    "rate_limit": {
+      "$ref": "#/$defs/RateLimitConfig",
+      "default": {
+        "auth": {
+          "burst": 5,
+          "per_minute": 10
+        },
+        "enabled": true,
+        "global": {
+          "burst": 100,
+          "per_minute": 300
+        },
+        "orders": {
+          "burst": 5,
+          "per_minute": 10
+        },
+        "quotes": {
+          "burst": 20,
+          "per_minute": 60
+        }
+      },
+      "description": "`[rate_limit]`: request budgets per client."
+    },
+    "server": {
+      "$ref": "#/$defs/ServerConfig",
+      "default": {
+        "api_docs": true,
+        "bind": "0.0.0.0:8080",
+        "body_limit_bytes": 10485760,
+        "cors_origins": [],
+        "json_body_limit_bytes": 65536,
+        "log_format": "text",
+        "migrate_on_start": true,
+        "public_url": null,
+        "request_timeout_secs": 30,
+        "trusted_proxies": []
+      },
+      "description": "`[server]`: listening address, limits, CORS and proxies."
+    },
+    "setup": {
+      "$ref": "#/$defs/SetupConfig",
+      "default": {
+        "token": null
+      },
+      "description": "`[setup]`: first-time setup."
+    },
+    "shipping": {
+      "$ref": "#/$defs/ShippingConfig",
+      "default": {
+        "easyparcel": null
+      },
+      "description": "`[shipping]`: carrier integrations the admin can switch on."
+    },
+    "shop": {
+      "$ref": "#/$defs/ShopConfig",
+      "default": {
+        "default_currency": "USD",
+        "name": "gnerkulfloot"
+      },
+      "description": "`[shop]`: the shop's name and default currency."
+    },
+    "storage": {
+      "$ref": "#/$defs/StorageConfig",
+      "default": {
+        "adapter": "local",
+        "path": "media",
+        "public_base_url": "/media"
+      },
+      "description": "`[storage]`: where product images go. Local disk unless set."
+    },
+    "tax": {
+      "$ref": "#/$defs/TaxConfig",
+      "default": {
+        "default_name": "Tax",
+        "default_rate_bp": 0,
+        "prices_include_tax": false,
+        "rounding": "half_up"
+      },
+      "description": "`[tax]`: the fallback when no tax rule matches."
+    }
+  },
+  "required": [
+    "database"
+  ],
+  "title": "Config",
+  "type": "object"
+}
