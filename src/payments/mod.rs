@@ -105,11 +105,14 @@ pub trait PaymentAdapter: Send + Sync {
 }
 
 /// Builds the adapter selected in config, if any.
-pub fn from_config(cfg: &PaymentsConfig) -> Option<Arc<dyn PaymentAdapter>> {
-    match cfg {
+///
+/// # Errors
+/// If the adapter's HTTP client can't be built (no usable TLS backend).
+pub fn from_config(cfg: &PaymentsConfig) -> Result<Option<Arc<dyn PaymentAdapter>>, reqwest::Error> {
+    Ok(match cfg {
         PaymentsConfig::None => None,
-        PaymentsConfig::Hitpay(c) => Some(Arc::new(Hitpay::new(c.clone()))),
-    }
+        PaymentsConfig::Hitpay(c) => Some(Arc::new(Hitpay::new(c.clone())?)),
+    })
 }
 
 /// Errors from starting or settling payments.
@@ -308,12 +311,11 @@ pub async fn handle_webhook(
     )
     .execute(db)
     .await?;
-    match payment_id {
-        Some(id) => refresh(db, adapter, id).await,
-        None => {
-            tracing::warn!(adapter = adapter.id(), %provider_ref, "webhook for a payment we don't know; ignored");
-            Ok(())
-        }
+    if let Some(id) = payment_id {
+        refresh(db, adapter, id).await
+    } else {
+        tracing::warn!(adapter = adapter.id(), %provider_ref, "webhook for a payment we don't know; ignored");
+        Ok(())
     }
 }
 

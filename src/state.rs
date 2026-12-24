@@ -48,7 +48,7 @@ impl AppState {
         let shipping::Shipping { easyparcel, adapters } =
             shipping::from_config(&config.shipping, &db, config.server.public_url.as_deref())?;
         let shipping = adapters.into();
-        let payments = payments::from_config(&config.payments);
+        let payments = payments::from_config(&config.payments)?;
         let mail = mail::from_config(&config.mail.transactional)?;
         let sign_in = Arc::new(sign_in::from_config(&config)?);
         Ok(Self {
@@ -65,6 +65,7 @@ impl AppState {
     }
 
     /// The config and adapters that pricing a basket needs.
+    #[must_use]
     pub fn pricing(&self) -> Pricing<'_> {
         Pricing {
             shop: &self.config.shop,

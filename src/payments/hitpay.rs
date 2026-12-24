@@ -29,20 +29,19 @@ pub struct Hitpay {
 }
 
 impl Hitpay {
-    pub fn new(cfg: HitpayConfig) -> Self {
+    pub fn new(cfg: HitpayConfig) -> Result<Self, reqwest::Error> {
         let api_base = cfg
             .api_base
             .clone()
             .unwrap_or_else(|| if cfg.sandbox { SANDBOX_API } else { PRODUCTION_API }.to_owned());
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(15))
-            .build()
-            .expect("building an HTTP client with static settings cannot fail");
-        Self {
+            .build()?;
+        Ok(Self {
             cfg,
             api_base: api_base.trim_end_matches('/').to_owned(),
             http,
-        }
+        })
     }
 
     fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
@@ -124,8 +123,10 @@ impl PaymentAdapter for Hitpay {
             .and_then(|v| v.to_str().ok())
             .ok_or(PaymentError::InvalidSignature)?;
         let expected = decode_hex(signature.trim()).ok_or(PaymentError::InvalidSignature)?;
-        let mut mac =
-            Hmac::<Sha256>::new_from_slice(self.cfg.webhook_salt.as_bytes()).expect("HMAC accepts keys of any length");
+        // HMAC takes a key of any length, so this never fails in practice; if
+        // it did, no signature could be checked, and none is trusted.
+        let mut mac = Hmac::<Sha256>::new_from_slice(self.cfg.webhook_salt.as_bytes())
+            .map_err(|_| PaymentError::InvalidSignature)?;
         mac.update(body);
         // verify_slice compares in constant time.
         mac.verify_slice(&expected)
@@ -178,6 +179,8 @@ fn decode_hex(text: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write;
+
     use super::*;
 
     fn adapter() -> Hitpay {
@@ -189,12 +192,16 @@ mod tests {
             return_url: None,
             api_base: None,
         })
+        .unwrap()
     }
 
     fn sign(body: &[u8], salt: &str) -> String {
         let mut mac = Hmac::<Sha256>::new_from_slice(salt.as_bytes()).unwrap();
         mac.update(body);
-        mac.finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect()
+        mac.finalize().into_bytes().iter().fold(String::new(), |mut hex, b| {
+            write!(hex, "{b:02x}").unwrap();
+            hex
+        })
     }
 
     fn headers(signature: &str, object: Option<&str>) -> HeaderMap {
@@ -244,7 +251,8 @@ mod tests {
             payment_methods: vec![],
             return_url: None,
             api_base: None,
-        });
+        })
+        .unwrap();
         let body = br#"{"id":"pr_fixture","status":"completed"}"#;
         let signature = "7ad0dad0ff06e44d633d6f83f1dfb96144c4d0c188bc5f8ed711ff145b374f27";
         assert_eq!(
