@@ -146,6 +146,15 @@ pub enum PayError {
     /// paid…); the message says why. 409 with code `order_not_payable`.
     #[error("{0}")]
     NotPayable(String),
+    /// Staff tried to mark a lapsed order paid, but its stock has sold out
+    /// since it was released, so there's nothing to fill it with. 409 with
+    /// code `stock_sold_out`. Only manual marking says this; money arriving
+    /// online for such an order flags it for review instead.
+    #[error(
+        "This order lapsed and its stock has since sold out, so it can't be marked paid. \
+         Restock the items, or cancel and refund."
+    )]
+    StockSoldOut,
     /// The provider failed. A bad webhook signature is 401; anything else is
     /// logged and answered 502 with code `payment_provider_error`.
     #[error(transparent)]
@@ -180,6 +189,7 @@ impl From<PayError> for AppError {
         match err {
             PayError::Disabled => rejected(StatusCode::UNPROCESSABLE_ENTITY, "payments_disabled", &err),
             PayError::NotPayable(_) => rejected(StatusCode::CONFLICT, "order_not_payable", &err),
+            PayError::StockSoldOut => rejected(StatusCode::CONFLICT, "stock_sold_out", &err),
             PayError::Provider(PaymentError::InvalidSignature) => AppError::Unauthorized,
             PayError::Provider(ref e) => {
                 tracing::error!(error = %e, "payment provider call failed");
@@ -456,8 +466,10 @@ async fn apply(db: &PgPool, payment_id: Uuid, remote: &RemoteStatus) -> Result<(
                     &format!("received {} but asked for {}", remote.amount, requested),
                 )
                 .await?;
-            } else {
-                settle(&mut tx, p.order_id, &p.adapter).await?;
+            } else if let Some(reason) = settle(&mut tx, p.order_id, &p.adapter).await?.review_reason() {
+                // The money is real and no one is watching this request, so
+                // the order waits for a person rather than being refused.
+                flag(&mut tx, p.order_id, reason).await?;
             }
             tracing::info!(payment_id = %payment_id, order_id = %p.order_id, "payment succeeded");
         }
@@ -496,14 +508,41 @@ async fn flag_once(db: &PgPool, order_id: Uuid, reason: &str) -> Result<bool, sq
     Ok(updated.rows_affected() == 1)
 }
 
-/// Marks an order paid now that its money has arrived.
+/// What [`settle`] did with an order whose money has arrived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Settlement {
+    /// The order is now paid.
+    Paid,
+    /// The order had lapsed and its stock has sold out since; it's unchanged.
+    SoldOut,
+    /// The order was already paid; this is a second payment, and it's unchanged.
+    PaidTwice,
+}
+
+impl Settlement {
+    /// Why a person needs to look at the order, if it wasn't paid.
+    fn review_reason(self) -> Option<&'static str> {
+        match self {
+            Settlement::Paid => None,
+            Settlement::SoldOut => {
+                Some("paid after the order lapsed, and its stock has since sold out: refund or restock")
+            }
+            Settlement::PaidTwice => Some("paid more than once: refund the extra payment"),
+        }
+    }
+}
+
+/// Marks an order paid now that its money has arrived, and says what
+/// happened. It never flags the order: each caller decides what an unpaid
+/// outcome means, since money that arrived online can't be refused but a
+/// person marking it paid can be told at once.
 ///
 /// - Awaiting payment: paid.
 /// - Expired or cancelled (its stock was released): try to hold the stock
 ///   again. If it's still there the order is paid as normal; if not, it's
-///   flagged for staff to refund or restock.
-/// - Already paid: flagged, since this is a second payment to refund.
-async fn settle(conn: &mut PgConnection, order_id: Uuid, via: &str) -> Result<(), PayError> {
+///   left as it is and this returns `SoldOut`.
+/// - Already paid: left as it is, `PaidTwice`.
+async fn settle(conn: &mut PgConnection, order_id: Uuid, via: &str) -> Result<Settlement, PayError> {
     let status = sqlx::query_scalar!(
         r#"SELECT status AS "status: OrderStatus" FROM orders WHERE id = $1 FOR UPDATE"#,
         order_id
@@ -530,20 +569,13 @@ async fn settle(conn: &mut PgConnection, order_id: Uuid, via: &str) -> Result<()
                 Ok(()) => savepoint.commit().await?,
                 Err(CheckoutError::OutOfStock { .. }) => {
                     savepoint.rollback().await?;
-                    flag(
-                        conn,
-                        order_id,
-                        "paid after the order lapsed, and its stock has since sold out: refund or restock",
-                    )
-                    .await?;
-                    return Ok(());
+                    return Ok(Settlement::SoldOut);
                 }
                 Err(e) => return Err(e.into()),
             }
         }
         OrderStatus::Paid | OrderStatus::ReadyForPickup | OrderStatus::Fulfilled => {
-            flag(conn, order_id, "paid more than once: refund the extra payment").await?;
-            return Ok(());
+            return Ok(Settlement::PaidTwice);
         }
     }
     sqlx::query!(
@@ -562,7 +594,7 @@ async fn settle(conn: &mut PgConnection, order_id: Uuid, via: &str) -> Result<()
         },
     )
     .await?;
-    Ok(())
+    Ok(Settlement::Paid)
 }
 
 /// Staff confirm an order was paid outside the shop (cash, bank transfer…).
@@ -571,8 +603,9 @@ async fn settle(conn: &mut PgConnection, order_id: Uuid, via: &str) -> Result<()
 ///
 /// # Errors
 /// `Checkout(NotFound)` for an unknown order, `NotPayable` once it's already
-/// paid. A lapsed order whose stock has sold out isn't an error: it's left
-/// as it is, flagged for staff to review, and this returns `Ok`.
+/// paid, and `StockSoldOut` for a lapsed (expired or cancelled) order whose
+/// stock has sold out since. In every error case nothing changes: the order
+/// keeps its status and isn't flagged for review.
 pub async fn mark_paid_manually(db: &PgPool, order_id: Uuid) -> Result<(), PayError> {
     let mut tx = db.begin().await?;
     // Locked, so two people marking it paid at once can't both get past this
@@ -590,7 +623,18 @@ pub async fn mark_paid_manually(db: &PgPool, order_id: Uuid) -> Result<(), PayEr
     ) {
         return Err(PayError::NotPayable("this order is already paid".into()));
     }
-    settle(&mut tx, order_id, "manual").await?;
+    match settle(&mut tx, order_id, "manual").await? {
+        Settlement::Paid => {}
+        // Refused rather than flagged, and the transaction is dropped
+        // (rolled back) with nothing written. The person who asked hears
+        // why straight away and still holds the cash, so a review flag
+        // would only repeat what they were told, and would linger as a
+        // to-do after they restock or cancel.
+        Settlement::SoldOut => return Err(PayError::StockSoldOut),
+        // Unreachable while the row lock above is held; kept as an error,
+        // not a flag, for the same reason.
+        Settlement::PaidTwice => return Err(PayError::NotPayable("this order is already paid".into())),
+    }
     tx.commit().await?;
     Ok(())
 }

@@ -159,8 +159,9 @@ async fn cancel_order(
 ///
 /// For payments taken outside the shop (cash, bank transfer). Online payments
 /// are confirmed by the provider and never need this. An expired or cancelled
-/// order tries to hold its stock again; if that stock has sold out, the order
-/// keeps its status and gets a `review_reason` (refund or restock) instead.
+/// order tries to hold its stock again; if that stock has sold out, this
+/// answers 409 `stock_sold_out` and the order is left as it was: restock the
+/// items and try again, or cancel and refund.
 #[utoipa::path(
     post,
     path = "/admin/orders/{id}/mark-paid",
@@ -168,11 +169,12 @@ async fn cancel_order(
     params(("id" = Uuid, Path, description = "Order id")),
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "The order: check `status` and `review_reason`", body = AdminOrder),
+        (status = 200, description = "The order, now paid", body = AdminOrder),
         (status = 401, response = Unauthorized),
         (status = 403, response = Forbidden),
         (status = 404, response = NotFound),
-        (status = 409, description = "`order_not_payable`: it's already paid",
+        (status = 409, description = "`order_not_payable`: it's already paid. \
+            `stock_sold_out`: it lapsed and its stock has sold out since; nothing changed",
             body = Problem, content_type = "application/problem+json"),
     ),
 )]

@@ -4405,7 +4405,7 @@
     },
     "/v1/admin/orders/{id}/mark-paid": {
       "post": {
-        "description": "For payments taken outside the shop (cash, bank transfer). Online payments\nare confirmed by the provider and never need this. An expired or cancelled\norder tries to hold its stock again; if that stock has sold out, the order\nkeeps its status and gets a `review_reason` (refund or restock) instead.",
+        "description": "For payments taken outside the shop (cash, bank transfer). Online payments\nare confirmed by the provider and never need this. An expired or cancelled\norder tries to hold its stock again; if that stock has sold out, this\nanswers 409 `stock_sold_out` and the order is left as it was: restock the\nitems and try again, or cancel and refund.",
         "operationId": "mark_order_paid",
         "parameters": [
           {
@@ -4428,7 +4428,7 @@
                 }
               }
             },
-            "description": "The order: check `status` and `review_reason`"
+            "description": "The order, now paid"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -4447,7 +4447,7 @@
                 }
               }
             },
-            "description": "`order_not_payable`: it's already paid"
+            "description": "`order_not_payable`: it's already paid. `stock_sold_out`: it lapsed and its stock has sold out since; nothing changed"
           }
         },
         "security": [
