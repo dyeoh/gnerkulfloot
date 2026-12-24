@@ -22,6 +22,9 @@ const SANDBOX_API: &str = "https://api.sandbox.hit-pay.com";
 const SIGNATURE_HEADER: &str = "hitpay-signature";
 const EVENT_OBJECT_HEADER: &str = "hitpay-event-object";
 
+/// HitPay's hosted checkout (DuitNow QR, cards and more), set up from
+/// `[payments] adapter = "hitpay"`. Payments are confirmed by asking HitPay's
+/// API after a signed webhook, never from the webhook body.
 pub struct Hitpay {
     cfg: HitpayConfig,
     api_base: String,
@@ -29,6 +32,10 @@ pub struct Hitpay {
 }
 
 impl Hitpay {
+    /// Sets up the adapter. Talks to HitPay's sandbox when `cfg.sandbox`.
+    ///
+    /// # Errors
+    /// If the HTTP client can't be built (no usable TLS backend).
     pub fn new(cfg: HitpayConfig) -> Result<Self, reqwest::Error> {
         let api_base = cfg
             .api_base

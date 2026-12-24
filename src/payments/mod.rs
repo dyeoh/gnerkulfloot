@@ -42,10 +42,15 @@ const RECONCILE_BATCH: i64 = 20;
 /// What we ask a provider to collect.
 #[derive(Clone, Debug)]
 pub struct PaymentRequest {
+    /// Our order, for the provider's reference field.
     pub order_id: Uuid,
+    /// The order number the shopper sees, for the provider's description.
     pub order_number: i64,
+    /// The order's whole total, in its currency.
     pub amount: Money,
+    /// The shopper's email, for the provider's receipt.
     pub email: String,
+    /// The shopper's name, from the shipping address.
     pub name: String,
     /// Minutes until the order expires; the provider's request should expire too.
     pub expires_in_minutes: i64,
@@ -62,30 +67,43 @@ pub struct CreatedPayment {
     pub qr_code: Option<String>,
 }
 
+/// Where a payment stands at the provider, in the terms we act on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemoteState {
+    /// Not paid yet; nothing changes.
     Pending,
+    /// The money arrived: the order is settled (or flagged for review).
     Succeeded,
+    /// It won't be paid (failed, cancelled, expired at the provider).
     Failed,
 }
 
 /// A payment's state according to the provider's own API.
 #[derive(Clone, Debug)]
 pub struct RemoteStatus {
+    /// Paid, not yet, or never.
     pub state: RemoteState,
+    /// What the provider says was (or will be) collected, compared with what
+    /// we asked for before an order is marked paid.
     pub amount: Money,
 }
 
+/// A failure talking to a payment provider.
 #[derive(Debug, thiserror::Error)]
 pub enum PaymentError {
+    /// A webhook whose signature is missing or doesn't match. 401.
     #[error("webhook signature is missing or wrong")]
     InvalidSignature,
+    /// The provider answered, but with an error or something we can't read.
     #[error("payment provider error: {0}")]
     Provider(String),
+    /// The provider couldn't be reached, or the request failed.
     #[error("payment provider unreachable: {0}")]
     Http(#[from] reqwest::Error),
 }
 
+/// A payment gateway. Implementations are named after the vendor and chosen
+/// with `[payments] adapter`; see AGENTS.md for how payments are confirmed.
 #[async_trait]
 pub trait PaymentAdapter: Send + Sync {
     /// Short id used in URLs (`/v1/payments/{id}/webhook`) and stored on payments.
@@ -98,6 +116,9 @@ pub trait PaymentAdapter: Send + Sync {
     /// provider's id for the payment it concerns (`None` for genuine webhooks
     /// about something else). Never trust the rest of the body: call
     /// `fetch_status` for the facts.
+    ///
+    /// # Errors
+    /// `InvalidSignature` unless the webhook is provably from the provider.
     fn verify_webhook(&self, headers: &HeaderMap, body: &[u8]) -> Result<Option<String>, PaymentError>;
 
     /// Asks the provider's API for the payment's current state.
@@ -118,14 +139,22 @@ pub fn from_config(cfg: &PaymentsConfig) -> Result<Option<Arc<dyn PaymentAdapter
 /// Errors from starting or settling payments.
 #[derive(Debug, thiserror::Error)]
 pub enum PayError {
+    /// No payment adapter is configured. 422 with code `payments_disabled`.
     #[error("online payments aren't set up for this shop")]
     Disabled,
+    /// The order can't take this payment (not awaiting payment, already
+    /// paid…); the message says why. 409 with code `order_not_payable`.
     #[error("{0}")]
     NotPayable(String),
+    /// The provider failed. A bad webhook signature is 401; anything else is
+    /// logged and answered 502 with code `payment_provider_error`.
     #[error(transparent)]
     Provider(#[from] PaymentError),
+    /// From the order itself, e.g. `NotFound`, or stock that can't be held
+    /// again; answered as checkout errors are.
     #[error(transparent)]
     Checkout(#[from] CheckoutError),
+    /// The database failed. 500.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -151,21 +180,34 @@ impl From<PayError> for AppError {
     }
 }
 
+/// One attempt to pay for an order online.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct PaymentView {
+    /// The payment's id.
     pub id: Uuid,
+    /// Which gateway took it, e.g. `hitpay`.
     pub adapter: String,
+    /// `pending`, `succeeded` or `failed`. A payment leaves `pending` once.
     pub status: String,
+    /// What was asked for: the order's total when the payment was started.
     pub amount: Money,
+    /// The gateway's hosted page; send the shopper here to pay.
     pub checkout_url: Option<String>,
+    /// A QR payload (e.g. a DuitNow string) to render instead, if the
+    /// gateway gave one.
     pub qr_code: Option<String>,
+    /// When the payment was started, RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// When the gateway confirmed it, RFC 3339; null until it succeeds.
     #[serde(with = "time::serde::rfc3339::option")]
     pub completed_at: Option<OffsetDateTime>,
 }
 
 /// Payments made towards an order, newest first.
+///
+/// # Errors
+/// Only database errors.
 pub async fn for_order(db: &PgPool, order_id: Uuid) -> Result<Vec<PaymentView>, sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT id, adapter, status, requested_amount, currency, checkout_url, qr_code, created_at, completed_at
@@ -319,7 +361,12 @@ pub async fn handle_webhook(
     }
 }
 
-/// Re-reads a payment's state from its provider and applies it.
+/// Re-reads a payment's state from its provider and applies it. Does nothing
+/// for a payment made through an adapter that's no longer configured.
+///
+/// # Errors
+/// `Provider` when the provider can't be asked, `NotPayable` for a payment in
+/// a currency we don't know, `Database` (including an unknown `payment_id`).
 pub async fn refresh(db: &PgPool, adapter: &dyn PaymentAdapter, payment_id: Uuid) -> Result<(), PayError> {
     let p = sqlx::query!(
         "SELECT adapter, provider_ref, currency FROM payments WHERE id = $1",
@@ -469,6 +516,11 @@ async fn settle(conn: &mut PgConnection, order_id: Uuid, via: &str) -> Result<()
 /// Staff confirm an order was paid outside the shop (cash, bank transfer…).
 /// Follows the same rules as an online payment, including re-holding stock
 /// for a lapsed order.
+///
+/// # Errors
+/// `Checkout(NotFound)` for an unknown order, `NotPayable` once it's already
+/// paid. A lapsed order whose stock has sold out isn't an error: it's left
+/// as it is, flagged for staff to review, and this returns `Ok`.
 pub async fn mark_paid_manually(db: &PgPool, order_id: Uuid) -> Result<(), PayError> {
     let mut tx = db.begin().await?;
     // Locked, so two people marking it paid at once can't both get past this
@@ -505,6 +557,9 @@ const CHECK_INTERVAL_SECS: i32 = 3;
 /// `CHECK_INTERVAL_SECS`, and the claim is atomic, so polling tabs can't flood
 /// the provider. Provider errors are logged and left to reconciliation, so the
 /// caller can still show the order.
+///
+/// # Errors
+/// Only database errors.
 pub async fn check(db: &PgPool, adapter: Option<&dyn PaymentAdapter>, order_id: Uuid) -> Result<(), sqlx::Error> {
     let Some(adapter) = adapter else {
         return Ok(());
@@ -530,7 +585,11 @@ pub async fn check(db: &PgPool, adapter: Option<&dyn PaymentAdapter>, order_id: 
 }
 
 /// Re-checks pending payments whose webhook may have been lost. Returns how
-/// many were checked.
+/// many were checked. Does nothing without a payment adapter.
+///
+/// # Errors
+/// Only database errors; a provider failing on one payment is logged and
+/// retried on a later pass.
 pub async fn reconcile(db: &PgPool, adapter: Option<&dyn PaymentAdapter>) -> Result<usize, sqlx::Error> {
     let Some(adapter) = adapter else {
         return Ok(0);
