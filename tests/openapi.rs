@@ -141,7 +141,7 @@ fn operations(spec: &Value) -> Vec<(String, &Value)> {
 async fn spec_lists_every_operation(db: PgPool) {
     let spec = spec(db).await;
     let documented: BTreeSet<String> = operations(&spec).into_iter().map(|(name, _)| name).collect();
-    let expected: BTreeSet<String> = OPERATIONS.iter().map(|s| s.to_string()).collect();
+    let expected: BTreeSet<String> = OPERATIONS.iter().map(|&s| s.to_owned()).collect();
     assert_eq!(
         documented.difference(&expected).collect::<Vec<_>>(),
         Vec::<&String>::new(),

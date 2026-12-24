@@ -1,7 +1,7 @@
 //! Shared helpers for integration tests: build the real router over a test
 //! database and fire JSON requests at it.
 
-#![allow(dead_code)] // each test file uses a different subset
+#![allow(dead_code, reason = "each test file uses a different subset of these helpers")]
 
 use std::net::SocketAddr;
 
@@ -15,8 +15,8 @@ use axum::{
 use gnerkulfloot::{
     app,
     config::{
-        AuthConfig, CheckoutConfig, Config, DatabaseConfig, RateLimitConfig, ServerConfig, SetupConfig, ShopConfig,
-        StorageConfig,
+        AuthConfig, CheckoutConfig, Config, DatabaseConfig, MailConfig, PaymentsConfig, RateLimitConfig, ServerConfig,
+        SetupConfig, ShippingConfig, ShopConfig, StorageConfig, TaxConfig,
     },
     state::AppState,
 };
@@ -48,10 +48,10 @@ pub fn config() -> Config {
             max_unpaid_per_client: 1000,
             ..Default::default()
         },
-        tax: Default::default(),
-        shipping: Default::default(),
-        payments: Default::default(),
-        mail: Default::default(),
+        tax: TaxConfig::default(),
+        shipping: ShippingConfig::default(),
+        payments: PaymentsConfig::default(),
+        mail: MailConfig::default(),
         // A fresh media directory per test, so tests never see each other's files.
         storage: StorageConfig::Local {
             path: std::env::temp_dir().join(format!("gnk-test-media-{}", uuid::Uuid::new_v4())),
@@ -90,7 +90,7 @@ pub async fn send_bytes(app: &Router, path: &str, token: &str, content_type: &st
 
 /// Creates the admin through first-time setup and returns their session token.
 pub async fn admin_token(app: &Router, db: &PgPool) -> String {
-    let token = gnerkulfloot::auth::setup::token(db, &Default::default())
+    let token = gnerkulfloot::auth::setup::token(db, &SetupConfig::default())
         .await
         .unwrap()
         .unwrap();

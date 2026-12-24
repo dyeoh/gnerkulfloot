@@ -59,8 +59,8 @@ impl FakeProvider {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let fake = FakeProvider {
             base: format!("http://{}", listener.local_addr().unwrap()),
-            grants: Default::default(),
-            secrets: Default::default(),
+            grants: Arc::default(),
+            secrets: Arc::default(),
         };
         let app = Router::new()
             .route("/.well-known/openid-configuration", get(discovery))
@@ -79,6 +79,11 @@ impl FakeProvider {
     }
 
     /// An ID token signed by this issuer.
+    #[allow(
+        clippy::unused_self,
+        clippy::needless_pass_by_value,
+        reason = "reads as this issuer signing a token, from claims the test is done with"
+    )]
     fn id_token(&self, claims: Value) -> String {
         let header = Header {
             kid: Some("test-key".into()),
@@ -405,6 +410,7 @@ async fn unverified_emails_are_never_linked(db: PgPool) {
 
 #[sqlx::test]
 async fn id_tokens_are_checked(db: PgPool) {
+    type Make<'a> = Box<dyn Fn(&Started) -> String + 'a>;
     let fake = FakeProvider::start().await;
     let app = common::router(db.clone(), config_with([("fake", oidc(&fake))], true));
 
@@ -425,7 +431,6 @@ async fn id_tokens_are_checked(db: PgPool) {
         )
         .unwrap()
     };
-    type Make<'a> = Box<dyn Fn(&Started) -> String + 'a>;
     let cases: Vec<(&str, Make)> = vec![
         (
             "wrong nonce",

@@ -4,6 +4,7 @@ mod common;
 
 use std::{
     collections::HashMap,
+    fmt::Write,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -22,6 +23,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
 use sqlx::PgPool;
+use tower::ServiceExt;
 
 const SALT: &str = "webhook-salt";
 
@@ -91,7 +93,10 @@ async fn status(State(fake): State<FakeHitpay>, Path(id): Path<String>) -> Resul
 fn sign(body: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(SALT.as_bytes()).unwrap();
     mac.update(body.as_bytes());
-    mac.finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect()
+    mac.finalize().into_bytes().iter().fold(String::new(), |mut hex, b| {
+        write!(hex, "{b:02x}").unwrap();
+        hex
+    })
 }
 
 struct Shop {
@@ -202,7 +207,6 @@ async fn webhook(s: &Shop, body: &str, signature: &str) -> StatusCode {
         .header("hitpay-event-object", "payment_request")
         .body(axum::body::Body::from(body.to_owned()))
         .unwrap();
-    use tower::ServiceExt;
     s.app.clone().oneshot(req).await.unwrap().status()
 }
 

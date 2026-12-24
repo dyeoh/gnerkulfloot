@@ -4,7 +4,10 @@ mod common;
 
 use axum::http::StatusCode;
 use common::send;
-use gnerkulfloot::{auth::setup, config::Quota};
+use gnerkulfloot::{
+    auth::setup,
+    config::{AuthConfig, Quota, SetupConfig},
+};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -12,7 +15,7 @@ const PW: &str = "correct horse battery";
 
 /// Runs first-time setup and returns the admin's session token.
 async fn setup_admin(app: &axum::Router, db: &PgPool) -> String {
-    let token = setup::token(db, &Default::default()).await.unwrap().unwrap();
+    let token = setup::token(db, &SetupConfig::default()).await.unwrap().unwrap();
     let res = send(
         app,
         "POST",
@@ -51,7 +54,7 @@ async fn setup_works_exactly_once(db: PgPool) {
         send(&app, "GET", "/v1/setup", None, None).await.json,
         json!({"required": false})
     );
-    assert_eq!(setup::token(&db, &Default::default()).await.unwrap(), None);
+    assert_eq!(setup::token(&db, &SetupConfig::default()).await.unwrap(), None);
     let again = send(
         &app,
         "POST",
@@ -66,7 +69,7 @@ async fn setup_works_exactly_once(db: PgPool) {
 #[sqlx::test]
 async fn concurrent_setup_creates_one_admin(db: PgPool) {
     let app = common::router(db.clone(), common::config());
-    let token = setup::token(&db, &Default::default()).await.unwrap().unwrap();
+    let token = setup::token(&db, &SetupConfig::default()).await.unwrap().unwrap();
     let attempts = (0..5).map(|i| {
         let (app, token) = (app.clone(), token.clone());
         tokio::spawn(async move {
@@ -350,7 +353,7 @@ async fn customer_accounts_are_off_by_default(db: PgPool) {
 
     // …then the shop goes back to the default.
     let mut config = common::config();
-    config.auth = Default::default();
+    config.auth = AuthConfig::default();
     let app = common::router(db.clone(), config);
     let admin = setup_admin(&app, &db).await;
 
