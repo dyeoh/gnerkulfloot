@@ -13,6 +13,8 @@ use lettre::{
 use super::{Email, MailAdapter, MailError};
 use crate::config::{MailTransportConfig, SmtpSecurity};
 
+/// Sends email through an SMTP server, set up from `[mail.transactional]`
+/// with `adapter = "smtp"`. One connection pool, shared by every send.
 pub struct Smtp {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,

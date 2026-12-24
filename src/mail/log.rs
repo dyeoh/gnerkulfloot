@@ -7,6 +7,8 @@ use async_trait::async_trait;
 
 use super::{Email, MailAdapter, MailError};
 
+/// Logs each email instead of sending it, and remembers it. For development
+/// and tests; clones share one outbox.
 #[derive(Clone)]
 pub struct Log {
     from: String,
@@ -14,6 +16,7 @@ pub struct Log {
 }
 
 impl Log {
+    /// An adapter with an empty outbox. `from` only appears in the log line.
     #[must_use]
     pub fn new(from: String) -> Self {
         Self {
