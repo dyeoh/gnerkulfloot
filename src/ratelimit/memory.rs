@@ -23,6 +23,7 @@ pub struct MemoryRateLimiter {
 impl MemoryRateLimiter {
     /// Creates the limiter and a background sweep that forgets idle clients.
     /// The sweep holds only a weak reference and stops when the limiter is dropped.
+    #[must_use]
     pub fn new() -> Arc<Self> {
         let limiter = Arc::new(Self { tats: DashMap::new() });
         let weak: Weak<Self> = Arc::downgrade(&limiter);
@@ -47,7 +48,7 @@ impl MemoryRateLimiter {
         let next = (*tat).max(now) + interval;
         if next > now + window {
             Decision::Denied {
-                retry_after: next - window - now,
+                retry_after: next.saturating_duration_since(now).saturating_sub(window),
             }
         } else {
             *tat = next;

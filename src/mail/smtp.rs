@@ -13,6 +13,8 @@ use lettre::{
 use super::{Email, MailAdapter, MailError};
 use crate::config::{MailTransportConfig, SmtpSecurity};
 
+/// Sends email through an SMTP server, set up from `[mail.transactional]`
+/// with `adapter = "smtp"`. One connection pool, shared by every send.
 pub struct Smtp {
     transport: AsyncSmtpTransport<Tokio1Executor>,
     from: Mailbox,
@@ -28,8 +30,9 @@ fn mailbox(address: &str) -> Result<Mailbox, MailError> {
 }
 
 impl Smtp {
-    /// # Panics
-    /// If called with a non-SMTP config; [`super::from_config`] never does.
+    /// # Errors
+    /// `Transport` if `cfg` isn't an SMTP config ([`super::from_config`]
+    /// never passes one) or the relay address is unusable.
     pub fn new(cfg: &MailTransportConfig) -> Result<Self, MailError> {
         let MailTransportConfig::Smtp {
             host,
@@ -42,7 +45,7 @@ impl Smtp {
             timeout_secs,
         } = cfg
         else {
-            panic!("Smtp::new needs an smtp config");
+            return Err(MailError::Transport("Smtp::new needs an smtp config".into()));
         };
         let transport_err = |e: lettre::transport::smtp::Error| MailError::Transport(e.to_string());
         // Zero would fail every send before it started.

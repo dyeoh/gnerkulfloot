@@ -12,28 +12,44 @@ use crate::{
     error::DataError,
 };
 
+/// A place a zone covers: a whole country, or one state of it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct Region {
     /// ISO 3166-1 alpha-2, e.g. `MY`.
     pub country: String,
-    /// Empty for the whole country.
+    /// Empty for the whole country. Matched against the shopper's state as
+    /// they typed it, ignoring case, e.g. `Sabah`.
     #[serde(default)]
     pub state: String,
 }
 
+/// A named group of regions sharing flat rates, e.g. "East Malaysia".
+///
+/// A destination uses the zones naming its state if any do, and otherwise
+/// the zones covering its whole country.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Zone {
+    /// The zone's id, for editing it and adding rates.
     pub id: Uuid,
+    /// Staff-facing name; shoppers see the rates' names.
     pub name: String,
+    /// The places it covers, by country, then state.
     pub regions: Vec<Region>,
+    /// Its rates, in display order.
     pub rates: Vec<Rate>,
 }
 
+/// One flat-rate shipping option in a zone, offered at checkout for
+/// baskets in its currency and weight range.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Rate {
+    /// The rate's id. Checkout options from it have the id `flat_rate:<id>`.
     pub id: Uuid,
+    /// The zone it belongs to.
     pub zone_id: Uuid,
+    /// Shown to shoppers as the option's name, e.g. "Standard (3-5 days)".
     pub name: String,
+    /// ISO 4217 code. Only baskets in this currency are offered the rate.
     #[schema(value_type = String)]
     pub currency: Currency,
     /// Price in minor units of `currency` (800 is RM8.00).
@@ -44,26 +60,36 @@ pub struct Rate {
     pub max_weight_g: Option<i32>,
     /// Free when the subtotal reaches this, in minor units.
     pub free_over_amount: Option<i64>,
+    /// Inactive rates are kept but never offered.
     pub active: bool,
+    /// Sort order at checkout, lowest first (then cheapest first).
     pub position: i32,
 }
 
+/// A new zone.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct ZoneInput {
+    /// Staff-facing name; can't be blank.
     pub name: String,
+    /// At least one. Countries are two-letter ISO codes; duplicates are dropped.
     pub regions: Vec<Region>,
 }
 
+/// Changes to a zone. Fields left out stay as they are.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct ZonePatch {
+    /// New name; can't be blank.
     pub name: Option<String>,
     /// Replaces all regions when present.
     pub regions: Option<Vec<Region>>,
 }
 
+/// A new rate in a zone.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct NewRate {
+    /// Shown to shoppers as the option's name; can't be blank.
     pub name: String,
+    /// ISO 4217 code of `amount` and `free_over_amount`.
     #[schema(value_type = String)]
     pub currency: Currency,
     /// Price in minor units of `currency` (800 is RM8.00).
@@ -75,9 +101,11 @@ pub struct NewRate {
     pub max_weight_g: Option<i32>,
     /// Free when the subtotal reaches this, in minor units.
     pub free_over_amount: Option<i64>,
+    /// Offered at checkout. Default true.
     #[serde(default = "yes")]
     #[schema(default = true)]
     pub active: bool,
+    /// Sort order at checkout, lowest first. Default 0.
     #[serde(default)]
     pub position: i32,
 }
@@ -86,11 +114,15 @@ fn yes() -> bool {
     true
 }
 
+/// Changes to a rate. Fields left out stay as they are; the currency can't
+/// change.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct RatePatch {
+    /// New name; can't be blank.
     pub name: Option<String>,
     /// Minor units of the rate's currency.
     pub amount: Option<i64>,
+    /// Lowest weight it applies to, in grams.
     pub min_weight_g: Option<i32>,
     /// `null` removes the upper limit; leave it out to keep it.
     #[serde(default, deserialize_with = "double_option")]
@@ -98,7 +130,9 @@ pub struct RatePatch {
     /// `null` removes free shipping; leave it out to keep it.
     #[serde(default, deserialize_with = "double_option")]
     pub free_over_amount: Option<Option<i64>>,
+    /// Offer it at checkout or not.
     pub active: Option<bool>,
+    /// Sort order at checkout, lowest first.
     pub position: Option<i32>,
 }
 
@@ -135,6 +169,10 @@ fn validate_rate(amount: i64, min: i32, max: Option<i32>, free_over: Option<i64>
     Ok(())
 }
 
+/// Every zone with its regions and rates (active or not), by name.
+///
+/// # Errors
+/// Only database errors.
 pub async fn list(db: &PgPool) -> Result<Vec<Zone>, sqlx::Error> {
     let zones = sqlx::query!("SELECT id, name FROM shipping_zones ORDER BY name")
         .fetch_all(db)
@@ -164,6 +202,10 @@ pub async fn list(db: &PgPool) -> Result<Vec<Zone>, sqlx::Error> {
         .collect())
 }
 
+/// One zone with its regions and rates.
+///
+/// # Errors
+/// `NotFound` for an unknown id.
 pub async fn get(db: &PgPool, id: Uuid) -> Result<Zone, DataError> {
     list(db)
         .await?
@@ -172,6 +214,11 @@ pub async fn get(db: &PgPool, id: Uuid) -> Result<Zone, DataError> {
         .ok_or(DataError::NotFound)
 }
 
+/// Creates a zone with no rates yet; add them with [`create_rate`].
+///
+/// # Errors
+/// `InvalidInput` for a blank name, no regions, or a country that isn't a
+/// two-letter code.
 pub async fn create(db: &PgPool, input: ZoneInput) -> Result<Zone, DataError> {
     let name = require_name_data(&input.name)?;
     let regions = normalize_regions(&input.regions)?;
@@ -185,6 +232,10 @@ pub async fn create(db: &PgPool, input: ZoneInput) -> Result<Zone, DataError> {
     get(db, id).await
 }
 
+/// Renames a zone or replaces its regions.
+///
+/// # Errors
+/// `NotFound` for an unknown id; `InvalidInput` as for [`create`].
 pub async fn update(db: &PgPool, id: Uuid, patch: ZonePatch) -> Result<Zone, DataError> {
     let name = patch.name.as_deref().map(require_name_data).transpose()?;
     let regions = patch.regions.as_deref().map(normalize_regions).transpose()?;
@@ -223,6 +274,11 @@ async fn replace_regions(conn: &mut PgConnection, zone_id: Uuid, regions: &[Regi
     Ok(())
 }
 
+/// Deletes a zone, its regions and its rates. Orders already placed keep
+/// the shipping they were quoted.
+///
+/// # Errors
+/// `NotFound` for an unknown id.
 pub async fn delete(db: &PgPool, id: Uuid) -> Result<(), DataError> {
     let deleted = sqlx::query!("DELETE FROM shipping_zones WHERE id = $1", id)
         .execute(db)
@@ -233,6 +289,12 @@ pub async fn delete(db: &PgPool, id: Uuid) -> Result<(), DataError> {
     Ok(())
 }
 
+/// Adds a rate to a zone.
+///
+/// # Errors
+/// `NotFound` for an unknown zone; `InvalidInput` for a blank name, a
+/// negative amount or threshold, or a weight range that's negative or ends
+/// before it starts.
 pub async fn create_rate(db: &PgPool, zone_id: Uuid, r: NewRate) -> Result<Rate, DataError> {
     let name = require_name_data(&r.name)?;
     validate_rate(r.amount, r.min_weight_g, r.max_weight_g, r.free_over_amount)?;
@@ -266,6 +328,11 @@ pub async fn create_rate(db: &PgPool, zone_id: Uuid, r: NewRate) -> Result<Rate,
     get_rate(db, id).await
 }
 
+/// Changes a rate. The result is checked as a whole, so a patch can't leave
+/// the weight range inverted.
+///
+/// # Errors
+/// `NotFound` for an unknown rate; `InvalidInput` as for [`create_rate`].
 pub async fn update_rate(db: &PgPool, id: Uuid, p: RatePatch) -> Result<Rate, DataError> {
     let current = get_rate(db, id).await?;
     let name = p.name.as_deref().map(require_name_data).transpose()?;
@@ -302,6 +369,10 @@ pub async fn update_rate(db: &PgPool, id: Uuid, p: RatePatch) -> Result<Rate, Da
     get_rate(db, id).await
 }
 
+/// Deletes a rate. To stop offering it but keep it, set `active` false instead.
+///
+/// # Errors
+/// `NotFound` for an unknown rate.
 pub async fn delete_rate(db: &PgPool, id: Uuid) -> Result<(), DataError> {
     let deleted = sqlx::query!("DELETE FROM shipping_rates WHERE id = $1", id)
         .execute(db)

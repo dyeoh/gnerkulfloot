@@ -13,22 +13,40 @@ use super::AuthError;
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
+    /// Everything staff can do, plus managing staff and admin accounts.
     Admin,
+    /// Catalog, orders, shipping and payments; not other accounts.
     Staff,
+    /// A shopper: their own orders and account only.
     Customer,
 }
 
+/// An account, as the API shows it. Never carries the password hash.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct User {
+    /// The account's id.
     pub id: Uuid,
+    /// Lowercased and trimmed; unique across accounts.
     pub email: String,
+    /// What the account may do.
     pub role: Role,
+    /// When the account was created, RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
 
 /// Trims and lowercases an email and applies a sanity check. Real validation
 /// happens when we send mail to it; this only rejects obvious garbage.
+///
+/// ```
+/// use gnerkulfloot::auth::users::normalize_email;
+/// assert_eq!(normalize_email(" Siti@Example.COM ").unwrap(), "siti@example.com");
+/// assert!(normalize_email("siti@localhost").is_err());
+/// ```
+///
+/// # Errors
+/// `InvalidEmail` for an empty local part, a domain without a dot (or
+/// starting or ending with one), whitespace inside, or over 254 bytes.
 pub fn normalize_email(raw: &str) -> Result<String, AuthError> {
     let email = raw.trim().to_lowercase();
     let valid = email.len() <= 254
@@ -65,6 +83,9 @@ pub async fn create(
 }
 
 /// Lists admin and staff accounts, oldest first.
+///
+/// # Errors
+/// Only database errors.
 pub async fn list_staff(conn: &mut PgConnection) -> Result<Vec<User>, sqlx::Error> {
     sqlx::query_as!(
         User,

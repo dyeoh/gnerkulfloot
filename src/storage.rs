@@ -17,6 +17,9 @@ use crate::config::StorageConfig;
 /// Content-addressed files never change, so browsers and CDNs may cache them forever.
 pub const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
 
+/// Where uploaded images live: a local directory or an S3-compatible bucket,
+/// chosen with `[storage] adapter`. Keys are paths like `images/<hash>/…`.
+/// Cheap to clone.
 #[derive(Clone)]
 pub struct Storage {
     store: Arc<dyn ObjectStore>,
@@ -26,6 +29,12 @@ pub struct Storage {
 }
 
 impl Storage {
+    /// Opens the store `cfg` describes. For local storage the directory is
+    /// created if it's missing.
+    ///
+    /// # Errors
+    /// If the media directory can't be created or resolved, or the S3
+    /// settings are incomplete or invalid.
     pub fn from_config(cfg: &StorageConfig) -> anyhow::Result<Self> {
         match cfg {
             StorageConfig::Local { path, public_base_url } => {
@@ -70,6 +79,9 @@ impl Storage {
     /// type and a long-lived cache header, which the bucket passes on to
     /// browsers. Local disk can't store headers; the `/media` route adds them
     /// when serving instead.
+    ///
+    /// # Errors
+    /// Whatever the store reports: a full disk, a refused or unreachable bucket.
     pub async fn put(&self, key: &str, bytes: Bytes, content_type: &'static str) -> object_store::Result<()> {
         let mut opts = PutOptions::default();
         if self.local_root.is_none() {
@@ -85,6 +97,9 @@ impl Storage {
     }
 
     /// Deletes a file. Missing files are not an error.
+    ///
+    /// # Errors
+    /// Any other failure the store reports.
     pub async fn delete(&self, key: &str) -> object_store::Result<()> {
         match self.store.delete(&ObjectPath::from(key)).await {
             Err(object_store::Error::NotFound { .. }) => Ok(()),
@@ -93,15 +108,24 @@ impl Storage {
     }
 
     /// The URL a browser should use to fetch `key`.
+    #[must_use]
     pub fn url(&self, key: &str) -> String {
         format!("{}/{key}", self.public_base_url)
     }
 
+    /// The media directory, for the local adapter only, so the HTTP layer
+    /// can serve it at `/media`. `None` for S3, whose files are served by the
+    /// bucket or its CDN.
+    #[must_use]
     pub fn local_root(&self) -> Option<&PathBuf> {
         self.local_root.as_ref()
     }
 
     /// Fetches a file's bytes, mainly for tests and maintenance.
+    ///
+    /// # Errors
+    /// `object_store::Error::NotFound` for a missing key, or whatever else the
+    /// store reports.
     pub async fn get(&self, key: &str) -> object_store::Result<Bytes> {
         self.store.get(&ObjectPath::from(key)).await?.bytes().await
     }

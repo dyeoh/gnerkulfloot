@@ -1,6 +1,6 @@
 //! The router with its middleware stack.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Router,
@@ -22,7 +22,9 @@ const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 
 /// Builds the full router: routes plus middleware, outermost layer last.
 pub fn router(state: AppState) -> Router {
-    let server = &state.config.server;
+    // Shared, so the layers can read it after the state moves into the router.
+    let config = Arc::clone(&state.config);
+    let server = &config.server;
 
     // Each request gets an id (or keeps the one the proxy set), which is recorded
     // in its tracing span and echoed back so clients can quote it in bug reports.
@@ -37,9 +39,9 @@ pub fn router(state: AppState) -> Router {
 
     Router::new()
         .merge(http::routes(&state))
-        .with_state(state.clone())
+        .with_state(state)
         .layer(CompressionLayer::new())
-        .layer(cors(&state.config.server.cors_origins))
+        .layer(cors(&server.cors_origins))
         // Bodies are read up to `server.json_body_limit_bytes`; image uploads
         // lift that for themselves, up to the hard cap of `server.body_limit_bytes`.
         .layer(DefaultBodyLimit::max(server.json_body_limit_bytes))

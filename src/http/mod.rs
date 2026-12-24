@@ -38,6 +38,10 @@ mod payments;
 mod setup;
 mod sign_in;
 
+/// Every route the server answers: the API, `/media` for locally stored
+/// images, and, when `server.api_docs` is on, `/openapi.json` and `/docs`.
+/// Rate limits are already applied per tier; [`crate::app::router`] adds the
+/// middleware that applies to everything.
 pub fn routes(state: &AppState) -> Router<AppState> {
     let (mut router, spec) = api_routes(state).split_for_parts();
     if let Some(root) = state.storage.local_root() {

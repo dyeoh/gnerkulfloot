@@ -27,13 +27,17 @@ use crate::{config::Quota, error::AppError};
 /// Whether a request may go ahead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
+    /// Within the quota; the request was counted.
     Allowed,
     /// Denied; the caller may try again after this long.
     Denied {
+        /// How long until one more request fits.
         retry_after: Duration,
     },
 }
 
+/// Counts requests per key against a quota. Shared by every tier; the key
+/// carries the tier's name, so tiers never share a budget.
 #[async_trait]
 pub trait RateLimiter: Send + Sync {
     /// Counts one request against `key` and says whether it fits in `quota`.
@@ -47,13 +51,21 @@ pub trait RateLimiter: Send + Sync {
 /// Middleware state for one rate-limit tier (e.g. "global" or "auth").
 #[derive(Clone)]
 pub struct Limit {
+    /// Where requests are counted.
     pub limiter: Arc<dyn RateLimiter>,
+    /// The tier's name, which prefixes every key it counts.
     pub tier: &'static str,
+    /// How many requests a client gets in this tier.
     pub quota: Quota,
+    /// Proxies whose `X-Forwarded-For` is believed (`server.trusted_proxies`).
     pub trusted_proxies: Arc<[IpNet]>,
 }
 
 /// Axum middleware: rejects with 429 and `Retry-After` once a client exceeds the tier's quota.
+/// Clients are told apart by [`client_ip`], IPv6 addresses by their /64.
+///
+/// # Errors
+/// `AppError::RateLimited` when the client is over the quota.
 pub async fn enforce(State(limit): State<Limit>, req: Request, next: Next) -> Result<Response, AppError> {
     let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
     let client = client_ip(peer, req.headers(), &limit.trusted_proxies);
@@ -64,7 +76,8 @@ pub async fn enforce(State(limit): State<Limit>, req: Request, next: Next) -> Re
     match limit.limiter.check(&key, limit.quota).await {
         Decision::Allowed => Ok(next.run(req).await),
         Decision::Denied { retry_after } => Err(AppError::RateLimited {
-            retry_after_secs: retry_after.as_secs_f64().ceil() as u64,
+            // Whole seconds, rounded up: retrying a moment early would be refused.
+            retry_after_secs: retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0),
         }),
     }
 }
@@ -75,6 +88,7 @@ pub async fn enforce(State(limit): State<Limit>, req: Request, next: Next) -> Re
 /// otherwise anyone could put a random IP in it and get a fresh rate-limit
 /// budget per request. The header is read right to left, skipping our own
 /// proxies, and the first address that isn't one of them is the client.
+#[must_use]
 pub fn client_ip(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &[IpNet]) -> Option<IpAddr> {
     let peer = peer?;
     let is_trusted = |ip: &IpAddr| trusted.iter().any(|net| net.contains(ip));

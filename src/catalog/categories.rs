@@ -7,39 +7,61 @@ use uuid::Uuid;
 
 use super::{CatalogError, double_option, map_unique, require_name, slugify, validate_slug};
 
+/// A product category. Categories nest through `parent_id`; build the tree
+/// from the flat list.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Category {
+    /// The id products refer to in `category_ids`.
     pub id: Uuid,
+    /// The category it sits inside; `null` at the top level.
     pub parent_id: Option<Uuid>,
+    /// URL-safe name, unique among categories: lowercase letters, digits, dashes.
     pub slug: String,
+    /// Shown to shoppers.
     pub name: String,
+    /// Free text, possibly empty.
     pub description: String,
+    /// Sort order, lowest first; ties sort by name.
     pub position: i32,
 }
 
+/// A category to create.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct NewCategory {
+    /// 1–200 characters, trimmed.
     pub name: String,
     /// Made from the name when left out.
     pub slug: Option<String>,
+    /// An existing category to nest it in; leave out for the top level.
     pub parent_id: Option<Uuid>,
+    /// Optional free text.
     #[serde(default)]
     pub description: String,
+    /// Sort order, lowest first. Defaults to 0.
     #[serde(default)]
     pub position: i32,
 }
 
+/// Changes to a category; omitted fields stay as they are.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct CategoryPatch {
+    /// 1–200 characters, trimmed.
     pub name: Option<String>,
+    /// Lowercase letters, digits and single dashes; unique among categories.
     pub slug: Option<String>,
     /// `null` moves the category to the top level.
     #[serde(default, deserialize_with = "double_option")]
     pub parent_id: Option<Option<Uuid>>,
+    /// Replaces the description.
     pub description: Option<String>,
+    /// Sort order, lowest first.
     pub position: Option<i32>,
 }
 
+/// Every category, by `position` then name.
+///
+/// # Errors
+/// The database error if they can't be read.
 pub async fn list(db: &PgPool) -> Result<Vec<Category>, sqlx::Error> {
     sqlx::query_as!(
         Category,
@@ -49,6 +71,11 @@ pub async fn list(db: &PgPool) -> Result<Vec<Category>, sqlx::Error> {
     .await
 }
 
+/// Creates a category, making its slug from the name if none is given.
+///
+/// # Errors
+/// `InvalidInput` for a missing or over-long name, a bad slug or an unknown
+/// parent; `SlugTaken` if another category has the slug.
 pub async fn create(db: &PgPool, new: NewCategory) -> Result<Category, CatalogError> {
     let name = require_name(&new.name)?;
     let slug = new.slug.unwrap_or_else(|| slugify(&name));
@@ -73,6 +100,12 @@ pub async fn create(db: &PgPool, new: NewCategory) -> Result<Category, CatalogEr
     .map_err(map_unique)
 }
 
+/// Applies a partial update. Moving a category under itself or one of its
+/// own subcategories is refused.
+///
+/// # Errors
+/// `InvalidInput` for a bad name or slug, an unknown parent or a cycle;
+/// `SlugTaken` for a slug another category has; `NotFound` for an unknown id.
 pub async fn update(db: &PgPool, id: Uuid, patch: CategoryPatch) -> Result<Category, CatalogError> {
     let name = patch.name.as_deref().map(require_name).transpose()?;
     if let Some(slug) = &patch.slug {
@@ -125,6 +158,10 @@ pub async fn update(db: &PgPool, id: Uuid, patch: CategoryPatch) -> Result<Categ
 }
 
 /// Deletes a category. Its products stay; they just lose this category.
+/// Its subcategories move to the top level.
+///
+/// # Errors
+/// `NotFound` for an unknown id.
 pub async fn delete(db: &PgPool, id: Uuid) -> Result<(), CatalogError> {
     let deleted = sqlx::query!("DELETE FROM categories WHERE id = $1", id)
         .execute(db)

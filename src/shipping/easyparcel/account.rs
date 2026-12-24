@@ -34,6 +34,7 @@ struct TokenResponse {
 /// The connected account, as an admin sees it.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Connection {
+    /// When an admin last connected it.
     #[serde(with = "time::serde::rfc3339")]
     pub connected_at: OffsetDateTime,
     /// The admin who connected it, if their account still exists.
@@ -44,7 +45,9 @@ pub struct Connection {
 #[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CallbackParams {
+    /// The connect attempt's single-use state, echoed back by EasyParcel.
     pub state: Option<String>,
+    /// The one-time code to trade for tokens, when the admin agreed.
     pub code: Option<String>,
     /// Set instead of `code` when the admin cancelled.
     pub error: Option<String>,
@@ -138,6 +141,7 @@ impl EasyParcel {
             .clone()
             .ok_or_else(|| EasyParcelError::Unavailable("no refresh_token in EasyParcel's answer".into()))?;
         let now = OffsetDateTime::now_utc();
+        let (sealed_access, sealed_refresh) = (self.encrypt(&tokens.access_token)?, self.encrypt(&refresh)?);
         sqlx::query!(
             "INSERT INTO easyparcel_account (access_token, access_expires_at, refresh_token, refresh_expires_at, connected_by)
              VALUES ($1, $2, $3, $4, $5)
@@ -145,9 +149,9 @@ impl EasyParcel {
                access_token = EXCLUDED.access_token, access_expires_at = EXCLUDED.access_expires_at,
                refresh_token = EXCLUDED.refresh_token, refresh_expires_at = EXCLUDED.refresh_expires_at,
                connected_by = EXCLUDED.connected_by, connected_at = now(), refreshed_at = NULL",
-            self.encrypt(&tokens.access_token),
+            sealed_access,
             now + Duration::seconds(tokens.expires_in),
-            self.encrypt(&refresh),
+            sealed_refresh,
             tokens.refresh_token_expires_in.map(|s| now + Duration::seconds(s)),
             user_id,
         )
@@ -229,13 +233,15 @@ impl EasyParcel {
                 other => other?,
             };
             let now = OffsetDateTime::now_utc();
+            let sealed_access = self.encrypt(&tokens.access_token)?;
+            let sealed_refresh = tokens.refresh_token.as_deref().map(|t| self.encrypt(t)).transpose()?;
             sqlx::query!(
                 "UPDATE easyparcel_account SET access_token = $1, access_expires_at = $2,
                    refresh_token = COALESCE($3, refresh_token),
                    refresh_expires_at = COALESCE($4, refresh_expires_at), refreshed_at = now()",
-                self.encrypt(&tokens.access_token),
+                sealed_access,
                 now + Duration::seconds(tokens.expires_in),
-                tokens.refresh_token.as_deref().map(|t| self.encrypt(t)),
+                sealed_refresh,
                 tokens.refresh_token_expires_in.map(|s| now + Duration::seconds(s)),
             )
             .execute(&mut *conn)
@@ -250,6 +256,9 @@ impl EasyParcel {
     }
 
     /// The connected account, if any.
+    ///
+    /// # Errors
+    /// Only database errors.
     pub async fn connection(&self) -> Result<Option<Connection>, EasyParcelError> {
         Ok(sqlx::query_as!(
             Connection,
@@ -261,12 +270,20 @@ impl EasyParcel {
     }
 
     /// Forgets the account. Shipments already booked stay booked at EasyParcel.
+    ///
+    /// # Errors
+    /// Only database errors.
     pub async fn disconnect(&self) -> Result<(), EasyParcelError> {
         sqlx::query!("DELETE FROM easyparcel_account").execute(&self.db).await?;
         Ok(())
     }
 
-    /// Credit left in the EasyParcel wallet that pays for bookings.
+    /// Credit left in the EasyParcel wallet that pays for bookings, one
+    /// amount per currency the wallet holds.
+    ///
+    /// # Errors
+    /// `NotConnected` or `Reconnect` without a working login; `Rejected` or
+    /// `Unavailable` when EasyParcel refuses or sends something unreadable.
     pub async fn wallet(&self) -> Result<Vec<Money>, EasyParcelError> {
         #[derive(Deserialize)]
         struct Wallet {

@@ -28,18 +28,26 @@ use crate::config::EasyParcelConfig;
 const API_VERSION: &str = "2026-09";
 const DEFAULT_BASE: &str = "https://api.easyparcel.com";
 
+/// What can go wrong talking to EasyParcel or managing its connection.
 #[derive(Debug, thiserror::Error)]
 pub enum EasyParcelError {
+    /// No admin has connected an EasyParcel account yet.
     #[error("no EasyParcel account is connected")]
     NotConnected,
+    /// The stored login no longer works (refused refresh, or `token_key`
+    /// changed since connecting). An admin connects again to fix it.
     #[error("the EasyParcel login has expired; an admin needs to connect it again")]
     Reconnect,
+    /// Connecting needs `server.public_url`, for EasyParcel's redirect.
     #[error("connecting EasyParcel needs server.public_url")]
     NoPublicUrl,
+    /// Pricing needs the ship-from postcode and state.
     #[error("set the ship-from postcode and state in the shipping settings first")]
     NoOrigin,
+    /// The admin app's `return_to` isn't on an origin in `server.cors_origins`.
     #[error("return_to must be on one of the shop's own sites (server.cors_origins)")]
     BadReturnTo,
+    /// EasyParcel sent the browser back with an unknown or expired `state`.
     #[error("that connect attempt is unknown or has expired; start again")]
     ExpiredAttempt,
     /// EasyParcel answered, but said no. The message is EasyParcel's.
@@ -48,6 +56,7 @@ pub enum EasyParcelError {
     /// EasyParcel couldn't be reached, or answered with something we can't read.
     #[error("EasyParcel unavailable: {0}")]
     Unavailable(String),
+    /// Reading or writing the stored account failed.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -76,14 +85,13 @@ impl EasyParcel {
     /// Fails if `token_key` isn't 32 bytes of base64, so a bad key stops the
     /// app at startup instead of when someone tries to ship.
     pub fn new(db: PgPool, cfg: EasyParcelConfig, public_url: Option<&str>) -> anyhow::Result<Self> {
-        let key = STANDARD
+        let cipher = STANDARD
             .decode(cfg.token_key.trim())
             .ok()
-            .filter(|k| k.len() == 32)
+            .and_then(|key| Aes256Gcm::new_from_slice(&key).ok())
             .ok_or_else(|| {
                 anyhow::anyhow!("shipping.easyparcel.token_key must be 32 bytes of base64 (openssl rand -base64 32)")
             })?;
-        let cipher = Aes256Gcm::new_from_slice(&key).expect("32-byte key");
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(20))
             .build()?;
@@ -101,19 +109,22 @@ impl EasyParcel {
             cipher,
             base,
             redirect_uri,
-            cache: Default::default(),
+            cache: quote::Cache::default(),
         })
     }
 
-    fn encrypt(&self, plain: &str) -> Vec<u8> {
+    fn encrypt(&self, plain: &str) -> Result<Vec<u8>, EasyParcelError> {
         let nonce = Nonce::generate();
         let mut out = nonce.to_vec();
-        out.extend(
-            self.cipher
-                .encrypt(&nonce, plain.as_bytes())
-                .expect("AES-GCM encryption"),
-        );
-        out
+        // AES-GCM only refuses plaintexts of many gigabytes; a token never is.
+        // Reported as failing to encode the value for the database, which is
+        // where it was going.
+        let sealed = self
+            .cipher
+            .encrypt(&nonce, plain.as_bytes())
+            .map_err(|_| sqlx::Error::Encode("couldn't encrypt an EasyParcel token".into()))?;
+        out.extend(sealed);
+        Ok(out)
     }
 
     fn decrypt(&self, sealed: &[u8]) -> Result<String, EasyParcelError> {
@@ -173,6 +184,7 @@ impl EasyParcel {
 }
 
 /// Where EasyParcel sends the admin back to; register it in the Developer Hub.
+#[must_use]
 pub fn callback_url(public_url: &str) -> String {
     format!("{}/v1/shipping/easyparcel/callback", public_url.trim_end_matches('/'))
 }
@@ -242,7 +254,7 @@ mod tests {
 
     #[tokio::test]
     async fn sealing_round_trips_and_needs_the_same_key() {
-        let sealed = adapter([7; 32]).encrypt("token");
+        let sealed = adapter([7; 32]).encrypt("token").unwrap();
         assert_eq!(adapter([7; 32]).decrypt(&sealed).unwrap(), "token");
         assert!(matches!(
             adapter([8; 32]).decrypt(&sealed),

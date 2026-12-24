@@ -48,7 +48,7 @@ pub async fn run_jobs(state: &AppState) {
         .await
         {
             Ok(0) => return,
-            Ok(_) => continue,
+            Ok(_) => {}
             Err(e) => {
                 tracing::error!(error = %e, "running jobs failed");
                 return;

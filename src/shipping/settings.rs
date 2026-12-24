@@ -12,17 +12,24 @@ use crate::{error::DataError, money::Money};
 /// the rest goes on the label.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct Origin {
+    /// Sender's name on the label: the shop or a person.
     pub name: String,
+    /// Sender's phone, for the courier, e.g. `+60 12-345 6789`.
     pub phone: String,
+    /// First address line.
     pub address_1: String,
+    /// Second address line; may be empty.
     #[serde(default)]
     pub address_2: String,
+    /// Town or city.
     pub city: String,
+    /// Five digits. Couriers price from it.
     #[schema(example = "93000")]
     pub postcode: String,
     /// ISO 3166-2, e.g. `MY-13` for Sarawak.
     #[schema(example = "MY-13")]
     pub subdivision: String,
+    /// Must be `MY`: EasyParcel ships from Malaysia.
     #[schema(example = "MY")]
     pub country: String,
 }
@@ -32,14 +39,19 @@ pub struct Origin {
 pub struct PickupPoint {
     /// e.g. "Flootshop Padungan".
     pub name: String,
+    /// First address line.
     pub address_1: String,
+    /// Second address line; may be empty.
     #[serde(default)]
     pub address_2: String,
+    /// Town or city.
     pub city: String,
     /// As shoppers write it, e.g. "Sarawak": tax rules for pickup orders match it.
     #[serde(default)]
     pub state: String,
+    /// Postal code, shown with the city.
     pub postcode: String,
+    /// Two-letter ISO country code.
     #[schema(example = "MY")]
     pub country: String,
     /// Opening hours, shown to shoppers, e.g. "Mon–Sat 10am–6pm".
@@ -49,6 +61,7 @@ pub struct PickupPoint {
 
 impl PickupPoint {
     /// Whether there's enough address for shoppers to find it.
+    #[must_use]
     pub fn is_complete(&self) -> bool {
         [&self.name, &self.address_1, &self.city, &self.postcode, &self.country]
             .iter()
@@ -56,6 +69,7 @@ impl PickupPoint {
     }
 
     /// One line for shoppers: "1 Jalan Padungan, 93000 Kuching · Mon–Sat 10am–6pm".
+    #[must_use]
     pub fn details(&self) -> String {
         let town = format!("{} {}", self.postcode.trim(), self.city.trim());
         let place = [self.address_1.trim(), self.address_2.trim(), town.trim()]
@@ -70,6 +84,7 @@ impl PickupPoint {
     }
 
     /// Its address as a destination, for tax on pickup orders.
+    #[must_use]
     pub fn destination(&self) -> crate::shipping::Destination {
         crate::shipping::Destination {
             country: self.country.clone(),
@@ -94,6 +109,7 @@ pub enum ShippingMethod {
 
 impl ShippingMethod {
     /// The id of the adapter behind it, as in option ids (`flat_rate:…`).
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             ShippingMethod::FlatRate => "flat_rate",
@@ -118,7 +134,9 @@ impl ShippingMethod {
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 pub enum ServiceMethod {
+    /// Staff take parcels to the courier's drop-off point.
     Dropoff,
+    /// The courier collects parcels from the origin address.
     Pickup,
 }
 
@@ -134,7 +152,12 @@ pub struct Markup {
 }
 
 impl Markup {
-    /// The price a shopper pays for a courier price.
+    /// The price a shopper pays for a courier price: the percentage first
+    /// (rounded half up), then `fixed`, then rounded up to `round_up_to`.
+    ///
+    /// # Errors
+    /// `CurrencyMismatch` if `courier` isn't in the markup's currency (MYR),
+    /// `Overflow` if the result doesn't fit.
     pub fn apply(&self, courier: Money) -> Result<Money, crate::money::MoneyError> {
         let marked = courier
             .apply_rate(
@@ -147,6 +170,7 @@ impl Markup {
     }
 }
 
+/// The shop's shipping settings, edited by admins as a whole.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct ShippingSettings {
     /// The methods checkout offers. Flat rates and EasyParcel can both be on,
@@ -157,11 +181,14 @@ pub struct ShippingSettings {
     /// Where shoppers collect orders, for the `pickup` method.
     #[serde(default)]
     pub pickup: PickupPoint,
+    /// Whether couriers collect parcels or the shop drops them off; asked
+    /// for when pricing and booking with couriers.
     pub service_method: ServiceMethod,
     /// How many courier options checkout shows, cheapest first.
     pub max_options: i32,
     /// EasyParcel courier ids to offer (e.g. `EP-CR0DF`); empty offers every courier.
     pub couriers: Vec<String>,
+    /// Added to courier prices before shoppers see them. Amounts in MYR.
     pub markup: Markup,
     /// The heaviest parcel to pack, in grams, packaging included. Heavier
     /// orders are split; something heavier on its own is sent as it is.
@@ -194,11 +221,13 @@ fn default_wrap_allowance_mm() -> i32 {
 
 impl ShippingSettings {
     /// Whether there's a ship-from address couriers can price from.
+    #[must_use]
     pub fn has_origin(&self) -> bool {
         !self.origin.postcode.is_empty() && !self.origin.subdivision.is_empty()
     }
 
     /// Whether checkout offers `method`.
+    #[must_use]
     pub fn offers(&self, method: ShippingMethod) -> bool {
         self.methods.contains(&method)
     }
@@ -233,7 +262,7 @@ impl ShippingSettings {
         if o.country != "MY" {
             return bad("origin.country must be MY: EasyParcel ships from Malaysia");
         }
-        if !o.postcode.is_empty() && !(o.postcode.len() == 5 && o.postcode.chars().all(|c| c.is_ascii_digit())) {
+        if !o.postcode.is_empty() && (o.postcode.len() != 5 || !o.postcode.chars().all(|c| c.is_ascii_digit())) {
             return bad("origin.postcode must be 5 digits");
         }
         if !o.subdivision.is_empty() && !subdivisions::is_malaysian(&o.subdivision) {
@@ -265,7 +294,10 @@ impl ShippingSettings {
     }
 }
 
-/// The current settings.
+/// The current settings. The row always exists (a migration creates it).
+///
+/// # Errors
+/// Only database errors.
 pub async fn load(conn: &mut PgConnection) -> Result<ShippingSettings, sqlx::Error> {
     let r = sqlx::query!(
         r#"SELECT methods, origin_name, origin_phone, origin_address_1, origin_address_2, origin_city, origin_postcode,

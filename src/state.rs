@@ -20,10 +20,17 @@ use crate::{
 /// Everything a handler may need. Cheap to clone: every field is a handle.
 #[derive(Clone)]
 pub struct AppState {
+    /// The connection pool. Services take it (or a connection from it), not
+    /// the whole state.
     pub db: PgPool,
+    /// The loaded config, fixed for the life of the process.
     pub config: Arc<Config>,
+    /// Counts requests for the rate-limit middleware.
     pub limiter: Arc<dyn RateLimiter>,
+    /// Where product images are kept.
     pub storage: Storage,
+    /// Every shipping adapter this server can quote with. Which ones checkout
+    /// offers is the `methods` shipping setting.
     pub shipping: Arc<[Arc<dyn ShippingAdapter>]>,
     /// `None` unless `[shipping.easyparcel]` is configured.
     pub easyparcel: Option<Arc<EasyParcel>>,
@@ -48,7 +55,7 @@ impl AppState {
         let shipping::Shipping { easyparcel, adapters } =
             shipping::from_config(&config.shipping, &db, config.server.public_url.as_deref())?;
         let shipping = adapters.into();
-        let payments = payments::from_config(&config.payments);
+        let payments = payments::from_config(&config.payments)?;
         let mail = mail::from_config(&config.mail.transactional)?;
         let sign_in = Arc::new(sign_in::from_config(&config)?);
         Ok(Self {
@@ -65,6 +72,7 @@ impl AppState {
     }
 
     /// The config and adapters that pricing a basket needs.
+    #[must_use]
     pub fn pricing(&self) -> Pricing<'_> {
         Pricing {
             shop: &self.config.shop,

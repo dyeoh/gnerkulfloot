@@ -35,7 +35,7 @@ pub fn new(cfg: &AppleConfig) -> anyhow::Result<Oidc> {
         client_secret(&key, &team_id, &key_id, &client_id, OffsetDateTime::now_utc())
     }));
     let issuer = cfg.issuer.as_deref().unwrap_or(ISSUER);
-    Ok(Oidc::build(&cfg.name, issuer, &cfg.client_id, secret).with_params(&[("response_mode", "form_post")], false))
+    Ok(Oidc::build(&cfg.name, issuer, &cfg.client_id, secret)?.with_params(&[("response_mode", "form_post")], false))
 }
 
 fn client_secret(

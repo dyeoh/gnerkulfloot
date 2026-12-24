@@ -21,9 +21,12 @@ pub enum ShipmentStatus {
     /// Asked the carrier; its answer isn't recorded yet, and the booking may
     /// have gone through. Resolved by asking the carrier, never by booking again.
     Booking,
+    /// The carrier took it: it has a shipment number, and usually a label.
     Booked,
     /// The carrier refused; booking again is fine.
     Failed,
+    /// Cancelled with the carrier, which refunded it; the parcel can be
+    /// booked again.
     Cancelled,
 }
 
@@ -38,6 +41,7 @@ pub struct ShipmentView {
     pub tracking_url: Option<String>,
     /// The latest tracking status, e.g. "Delivery In Transit".
     pub status: Option<String>,
+    /// When the carrier reported it delivered; null until then.
     #[serde(with = "time::serde::rfc3339::option")]
     pub delivered_at: Option<OffsetDateTime>,
     /// Where it's been, oldest first.
@@ -49,7 +53,9 @@ pub struct ShipmentView {
 pub struct ShipmentEvent {
     /// e.g. "Collected", "Delivery In Transit".
     pub status: String,
+    /// Where it happened, when the carrier says, e.g. "Kuching Hub".
     pub location: Option<String>,
+    /// When it happened, as the carrier reported it.
     #[serde(with = "time::serde::rfc3339")]
     pub at: OffsetDateTime,
 }
@@ -57,39 +63,59 @@ pub struct ShipmentEvent {
 /// A shipment as staff see it: every attempt, with the label and the cost.
 #[derive(Clone, Debug, Serialize, utoipa::ToSchema)]
 pub struct AdminShipment {
+    /// Our id for this booking attempt; also sent to the carrier as its
+    /// reference.
     pub id: Uuid,
     /// The parcel it's for, one of the order's `parcels`.
     pub parcel_id: Uuid,
+    /// The carrier integration it was booked through, e.g. `easyparcel`.
     pub adapter: String,
+    /// Where the booking stands.
     pub status: ShipmentStatus,
+    /// The carrier's id for the service chosen.
     pub service_id: String,
+    /// The service as the carrier names it, e.g. "J&T Express (Pick-up)".
     pub service_name: String,
+    /// The courier company, e.g. "J&T Express".
     pub courier_name: String,
     /// The carrier's reason, when it refused.
     pub failure: Option<String>,
+    /// The carrier's id for the booking, once booked; what cancelling and
+    /// support use.
     pub shipment_number: Option<String>,
+    /// The tracking (AWB) number on the label, once assigned.
     pub tracking_number: Option<String>,
     /// The printable label (PDF).
     pub label_url: Option<String>,
+    /// The carrier's tracking page.
     pub tracking_url: Option<String>,
     /// What the carrier charged.
     pub cost: Option<Money>,
     /// `YYYY-MM-DD`.
     #[schema(example = "2026-10-16")]
     pub collection_date: String,
+    /// The carrier's code for the latest tracking status.
     pub tracking_status_code: Option<i32>,
+    /// The latest tracking status in words, e.g. "Delivery In Transit".
     pub tracking_status: Option<String>,
+    /// When the carrier reported it delivered.
     #[serde(with = "time::serde::rfc3339::option")]
     pub delivered_at: Option<OffsetDateTime>,
     /// Email of the staff member who booked it.
     pub booked_by: Option<String>,
+    /// When the carrier confirmed the booking.
     #[serde(with = "time::serde::rfc3339::option")]
     pub booked_at: Option<OffsetDateTime>,
+    /// When the booking was asked for.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
 
-/// Every shipment for an order, newest first.
+/// Every shipment for an order, newest first, failed and cancelled ones
+/// included, for staff.
+///
+/// # Errors
+/// Only database errors.
 pub async fn for_order(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<AdminShipment>, sqlx::Error> {
     let rows = sqlx::query!(
         r#"SELECT s.id, s.parcel_id, s.adapter, s.status AS "status: ShipmentStatus", s.service_id, s.service_name, s.courier_name,
@@ -132,7 +158,11 @@ pub async fn for_order(conn: &mut PgConnection, order_id: Uuid) -> Result<Vec<Ad
         .collect())
 }
 
-/// The order's booked shipments, as the shopper sees them, by parcel.
+/// The order's booked shipments, as the shopper sees them, by parcel id.
+/// Parcels not booked yet are missing from the map.
+///
+/// # Errors
+/// Only database errors.
 pub async fn booked(conn: &mut PgConnection, order_id: Uuid) -> Result<HashMap<Uuid, ShipmentView>, sqlx::Error> {
     let rows = sqlx::query!(
         r#"SELECT id, parcel_id, CASE WHEN service_name <> '' THEN service_name ELSE courier_name END AS "courier!",

@@ -129,7 +129,7 @@ impl FakeEasyParcel {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let fake = FakeEasyParcel {
             base: format!("http://{}", listener.local_addr().unwrap()),
-            books: Default::default(),
+            books: Arc::default(),
         };
         let app = Router::new()
             .route("/oauth/token", post(token))
@@ -444,7 +444,7 @@ fn issue(b: &mut Books) -> Value {
     b.access = format!("access-{}", b.issued);
     b.refresh = format!("refresh-{}", b.issued);
     json!({"access_token": b.access, "refresh_token": b.refresh, "token_type": "Bearer",
-           "expires_in": 3600, "refresh_token_expires_in": 31557600})
+           "expires_in": 3600, "refresh_token_expires_in": 31_557_600})
 }
 
 async fn token(
@@ -734,7 +734,7 @@ async fn only_admins_and_only_when_configured(db: PgPool) {
     }
 
     let plain = common::router(db.clone(), common::config());
-    let admin = common::send(
+    let admin = send(
         &plain,
         "POST",
         "/v1/auth/login",
@@ -2355,7 +2355,7 @@ async fn adding_a_parcel_again_with_the_same_key_adds_it_once(db: PgPool) {
             if let Some(k) = key {
                 headers.push(("idempotency-key", k));
             }
-            common::send_with_headers(
+            send_with_headers(
                 &app,
                 "POST",
                 &format!("/v1/admin/orders/{order}/parcels"),

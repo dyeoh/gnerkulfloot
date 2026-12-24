@@ -3,6 +3,7 @@
 
 /// ISO 3166-2 code for a Malaysian state or federal territory, by name as a
 /// shopper picks it (any case). Common alternative names are accepted.
+#[must_use]
 pub fn malaysia(state: &str) -> Option<&'static str> {
     let name = state.trim().to_uppercase();
     let name = name
@@ -31,6 +32,7 @@ pub fn malaysia(state: &str) -> Option<&'static str> {
 }
 
 /// Whether `code` is one of the codes [`malaysia`] returns.
+#[must_use]
 pub fn is_malaysian(code: &str) -> bool {
     code.strip_prefix("MY-")
         .and_then(|n| n.parse::<u8>().ok())

@@ -26,33 +26,54 @@ use crate::{
     jobs::{self, Job},
 };
 
+/// Why registering, logging in, setup or confirming an email failed. Each
+/// variant's HTTP answer comes from `From<AuthError> for AppError`.
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
+    /// The email can't be an address (see [`users::normalize_email`]). 400.
     #[error("that doesn't look like a valid email address")]
     InvalidEmail,
+    /// Shorter than the minimum, in characters, which it carries. 400.
     #[error("password must be at least {0} characters")]
     WeakPassword(usize),
+    /// Over 1024 bytes, so it isn't worth hashing. 400.
     #[error("password is too long")]
     PasswordTooLong,
+    /// Registering with an email an account already has. 409.
     #[error("an account with that email already exists")]
     EmailTaken,
     /// Deliberately vague: callers can't tell "no such user" from "wrong password".
     #[error("wrong email or password")]
     InvalidCredentials,
+    /// Too many wrong passwords in a row (`auth.max_failed_logins`); the
+    /// account is locked for a while. 429 with `Retry-After`.
     #[error("too many failed logins, try again later")]
-    Locked { retry_after_secs: u64 },
+    Locked {
+        /// Seconds until the lock ends, at least 1.
+        retry_after_secs: u64,
+    },
+    /// First-time setup was sent the wrong token. 403.
     #[error("invalid setup token")]
     InvalidSetupToken,
+    /// First-time setup was tried after an admin already exists. 409.
     #[error("setup has already been completed")]
     SetupAlreadyDone,
+    /// A customer tried to register or log in while `auth.customer_accounts`
+    /// is off. 403 with code `customer_accounts_disabled`.
     #[error("customer accounts are turned off; checkout works without one")]
     CustomerAccountsDisabled,
+    /// An email confirmation link that doesn't exist or was already used.
+    /// 400 with code `invalid_token`.
     #[error("this link isn't valid or was already used")]
     InvalidToken,
+    /// An email confirmation link past its expiry. 400 with code
+    /// `verification_expired`; the customer can ask for a new one.
     #[error("this link has expired; ask for a new one")]
     VerificationExpired,
+    /// The database failed. 500.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
+    /// argon2 failed or its blocking task died. 500.
     #[error("password hashing failed: {0}")]
     Hashing(String),
 }
@@ -95,7 +116,10 @@ pub(crate) fn customer_accounts_disabled() -> AppError {
 
 /// A user together with the session token they just received.
 pub struct LoggedIn {
+    /// The account that logged in.
     pub user: User,
+    /// Its new session; the plain token is only ever here, so send it to the
+    /// client now.
     pub session: session::NewSession,
 }
 
@@ -120,6 +144,12 @@ pub async fn register(db: &PgPool, cfg: &AuthConfig, email: &str, password: Stri
 }
 
 /// Sends a new confirmation link, unless the email is already verified.
+///
+/// The email goes out through the job queue, so this returns once it's
+/// queued, not sent.
+///
+/// # Errors
+/// Only database errors.
 pub async fn resend_verification(db: &PgPool, user_id: uuid::Uuid) -> Result<(), sqlx::Error> {
     let mut tx = db.begin().await?;
     if !verify::is_verified(&mut tx, user_id).await? {
@@ -152,7 +182,7 @@ pub async fn login(db: &PgPool, cfg: &AuthConfig, email: &str, password: String)
         let remaining = until - OffsetDateTime::now_utc();
         if remaining > Duration::ZERO {
             return Err(AuthError::Locked {
-                retry_after_secs: remaining.whole_seconds().max(1) as u64,
+                retry_after_secs: u64::try_from(remaining.whole_seconds()).unwrap_or(0).max(1),
             });
         }
     }
@@ -175,7 +205,7 @@ pub async fn login(db: &PgPool, cfg: &AuthConfig, email: &str, password: String)
                WHERE id = $1"#,
             row.id,
             cfg.max_failed_logins,
-            cfg.lockout_minutes as i32,
+            i32::try_from(cfg.lockout_minutes).unwrap_or(i32::MAX),
         )
         .execute(db)
         .await?;

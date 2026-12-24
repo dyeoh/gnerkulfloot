@@ -27,9 +27,12 @@ pub enum PackagingKind {
     Box,
 }
 
+/// A flyer or box the shop has, as staff described it.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct Packaging {
+    /// The packaging's id; parcels packed in it point back to it.
     pub id: Uuid,
+    /// Flyer or box: decides how `size` is read and what may go in it.
     pub kind: PackagingKind,
     /// e.g. "Flyer L (A3)", "Box 30×20×15".
     pub name: String,
@@ -39,21 +42,34 @@ pub struct Packaging {
     pub max_weight_g: Option<i32>,
     /// Its own weight in grams, added to the parcel's.
     pub weight_g: i32,
+    /// Only active packagings are used for new orders; archive one the shop
+    /// has run out of instead of deleting it.
     pub active: bool,
+    /// Display order for staff, lowest first. Also breaks ties between
+    /// packagings of the same size.
     pub position: i32,
 }
 
+/// A new flyer or box.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct NewPackaging {
+    /// Flyer or box.
     pub kind: PackagingKind,
+    /// Staff-facing name; can't be blank.
     pub name: String,
+    /// A box's inside; a flyer's flat size, with `height_mm` how thick it can
+    /// be filled (less than its width). Each side 1 to 3000 mm.
     pub size: Size,
+    /// What it can hold, in grams, more than 0; no limit when null.
     pub max_weight_g: Option<i32>,
+    /// Its own weight in grams. Default 0.
     #[serde(default)]
     pub weight_g: i32,
+    /// Used for new orders. Default true.
     #[serde(default = "yes")]
     #[schema(default = true)]
     pub active: bool,
+    /// Display order, lowest first. Default 0.
     #[serde(default)]
     pub position: i32,
 }
@@ -65,13 +81,18 @@ fn yes() -> bool {
 /// Partial update. The kind can't change: add a new one instead.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct PackagingPatch {
+    /// New name; can't be blank.
     pub name: Option<String>,
+    /// New size, read as for [`NewPackaging::size`].
     pub size: Option<Size>,
     /// `null` removes the limit; leave it out to keep it.
     #[serde(default, deserialize_with = "double_option")]
     pub max_weight_g: Option<Option<i32>>,
+    /// Its own weight in grams.
     pub weight_g: Option<i32>,
+    /// Archive (false) or bring back (true).
     pub active: Option<bool>,
+    /// Display order, lowest first.
     pub position: Option<i32>,
 }
 
@@ -95,19 +116,35 @@ fn validate(kind: PackagingKind, size: &Size, max_weight_g: Option<i32>, weight_
 }
 
 /// Every packaging, archived ones too, in the order staff arranged them.
+///
+/// # Errors
+/// Only database errors.
 pub async fn list(conn: &mut PgConnection) -> Result<Vec<Packaging>, sqlx::Error> {
     load(conn, None, false).await
 }
 
-/// The packagings the packer may use.
+/// The packagings the packer may use, in the same order as [`list`].
+///
+/// # Errors
+/// Only database errors.
 pub async fn active(conn: &mut PgConnection) -> Result<Vec<Packaging>, sqlx::Error> {
     load(conn, None, true).await
 }
 
+/// One packaging, archived or not.
+///
+/// # Errors
+/// `NotFound` for an unknown id.
 pub async fn get(conn: &mut PgConnection, id: Uuid) -> Result<Packaging, DataError> {
     load(conn, Some(id), false).await?.pop().ok_or(DataError::NotFound)
 }
 
+/// Adds a flyer or box.
+///
+/// # Errors
+/// `InvalidInput` for a blank name, a side outside 1 to 3000 mm, a flyer
+/// filled as thick as it's wide, a `max_weight_g` of 0 or less, or a
+/// negative `weight_g`.
 pub async fn create(db: &PgPool, p: NewPackaging) -> Result<Packaging, DataError> {
     let name = require_name(&p.name).map_err(|e| invalid(e.to_string()))?;
     validate(p.kind, &p.size, p.max_weight_g, p.weight_g)?;
@@ -131,6 +168,11 @@ pub async fn create(db: &PgPool, p: NewPackaging) -> Result<Packaging, DataError
     get(&mut *db.acquire().await?, id).await
 }
 
+/// Changes a packaging. The result is checked as a whole, as in [`create`].
+/// Orders already packed keep their own copy of the parcel.
+///
+/// # Errors
+/// `NotFound` for an unknown id; `InvalidInput` as for [`create`].
 pub async fn update(db: &PgPool, id: Uuid, p: PackagingPatch) -> Result<Packaging, DataError> {
     let mut conn = db.acquire().await?;
     let current = get(&mut conn, id).await?;
@@ -175,6 +217,11 @@ pub async fn update(db: &PgPool, id: Uuid, p: PackagingPatch) -> Result<Packagin
     get(&mut conn, id).await
 }
 
+/// Deletes a packaging. Parcels packed in it keep their sizes but lose the
+/// link to it; setting `active` false keeps the link.
+///
+/// # Errors
+/// `NotFound` for an unknown id.
 pub async fn delete(db: &PgPool, id: Uuid) -> Result<(), DataError> {
     let deleted = sqlx::query!("DELETE FROM packagings WHERE id = $1", id)
         .execute(db)

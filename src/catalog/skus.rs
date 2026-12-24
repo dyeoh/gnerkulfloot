@@ -19,6 +19,7 @@ use crate::shipping::Size;
 /// A SKU's price in one currency, in minor units.
 #[derive(Clone, Debug, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct SkuPrice {
+    /// ISO 4217 code. A SKU has at most one price per currency.
     #[schema(value_type = String)]
     pub currency: Currency,
     /// Minor units of `currency` (1990 is RM19.90).
@@ -27,12 +28,20 @@ pub struct SkuPrice {
     pub compare_at_amount: Option<i64>,
 }
 
+/// A buyable variant of a product, as staff see it: code, stock, shipping
+/// measurements and every price.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct Sku {
+    /// The id orders and baskets refer to (`sku_id`).
     pub id: Uuid,
+    /// The product this is a variant of.
     pub product_id: Uuid,
+    /// The shop's own stock code; unique across the shop, no spaces.
     pub code: String,
+    /// What tells this variant apart, e.g. "Red, M"; empty when the product has
+    /// only one.
     pub name: String,
+    /// Free-form JSON object of option values, e.g. `{"colour": "red"}`.
     #[schema(value_type = Object)]
     pub options: Value,
     /// Units for sale now, with units held by unpaid orders already taken off.
@@ -44,16 +53,23 @@ pub struct Sku {
     /// As sold, in its own box if it has one. `null` until measured; until
     /// then it's packed as if it took no room.
     pub size: Option<Size>,
+    /// Inactive SKUs are kept but can't be bought.
     pub active: bool,
+    /// Sort order among the product's SKUs, lowest first.
     pub position: i32,
+    /// One price per currency it's sold in; no price means not sold in that currency.
     pub prices: Vec<SkuPrice>,
 }
 
+/// A SKU to add to a product.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct NewSku {
+    /// The shop's own stock code: 1–64 characters, no spaces, unique across the shop.
     pub code: String,
+    /// What tells this variant apart, e.g. "Red, M". Optional.
     #[serde(default)]
     pub name: String,
+    /// JSON object of option values. Defaults to `{}`.
     #[serde(default = "empty_object")]
     #[schema(value_type = Object)]
     pub options: Value,
@@ -70,17 +86,21 @@ pub struct NewSku {
     /// As sold, in its own box if it has one, for working out parcels.
     #[serde(default)]
     pub size: Option<Size>,
+    /// Whether it can be bought. Defaults to true.
     #[serde(default = "yes")]
     #[schema(default = true)]
     pub active: bool,
+    /// Sort order among the product's SKUs, lowest first. Defaults to 0.
     #[serde(default)]
     pub position: i32,
+    /// Prices, at most one per currency, none negative. Without a price in a
+    /// currency, the SKU isn't sold in it.
     #[serde(default)]
     pub prices: Vec<SkuPrice>,
 }
 
 fn empty_object() -> Value {
-    Value::Object(Default::default())
+    Value::Object(serde_json::Map::new())
 }
 
 fn yes() -> bool {
@@ -90,10 +110,14 @@ fn yes() -> bool {
 /// Partial update. Stock isn't here on purpose; see the module docs.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct SkuPatch {
+    /// New stock code: 1–64 characters, no spaces, unique across the shop.
     pub code: Option<String>,
+    /// New variant name.
     pub name: Option<String>,
+    /// Replaces the option values; must be a JSON object.
     #[schema(value_type = Option<Object>)]
     pub options: Option<Value>,
+    /// Weight in grams, not negative.
     pub weight_g: Option<i32>,
     /// `null` clears it; leave it out to keep it.
     #[serde(default, deserialize_with = "double_option")]
@@ -101,7 +125,9 @@ pub struct SkuPatch {
     /// `null` clears it; leave it out to keep it.
     #[serde(default, deserialize_with = "double_option")]
     pub size: Option<Option<Size>>,
+    /// Whether it can be bought.
     pub active: Option<bool>,
+    /// Sort order among the product's SKUs.
     pub position: Option<i32>,
     /// Replaces all prices when present.
     pub prices: Option<Vec<SkuPrice>>,
@@ -159,6 +185,13 @@ fn validate_non_negative(field: &str, value: i32) -> Result<(), CatalogError> {
     Ok(())
 }
 
+/// Adds a SKU to product `product_id`, with its opening stock and prices.
+///
+/// # Errors
+/// `InvalidInput` for a bad code, options that aren't an object, a currency
+/// priced twice, a negative price, stock or weight, a `max_per_order` below 1
+/// or an implausible size; `NotFound` for an unknown product; `SkuCodeTaken`
+/// if another SKU has the code.
 pub async fn create(db: &PgPool, product_id: Uuid, new: NewSku) -> Result<Sku, CatalogError> {
     let code = validate_code(&new.code)?;
     validate_options(&new.options)?;
@@ -205,6 +238,12 @@ pub async fn create(db: &PgPool, product_id: Uuid, new: NewSku) -> Result<Sku, C
     get(db, id).await
 }
 
+/// Applies a partial update. Stock can't be set here: use [`adjust_stock`].
+/// `prices`, when given, replaces every price.
+///
+/// # Errors
+/// As [`create`]'s validation, plus `NotFound` for an unknown SKU and
+/// `SkuCodeTaken` for a code another SKU has.
 pub async fn update(db: &PgPool, id: Uuid, patch: SkuPatch) -> Result<Sku, CatalogError> {
     let code = patch.code.as_deref().map(validate_code).transpose()?;
     if let Some(options) = &patch.options {
@@ -310,11 +349,20 @@ pub async fn adjust_stock(db: &PgPool, id: Uuid, delta: i32) -> Result<i32, Cata
     Err(CatalogError::InsufficientStock { available })
 }
 
+/// One SKU with its prices.
+///
+/// # Errors
+/// `NotFound` for an unknown id; the database error if it can't be read.
 pub async fn get(db: &PgPool, id: Uuid) -> Result<Sku, CatalogError> {
     let mut skus = load(db, LoadBy::Sku(id)).await?;
     skus.pop().ok_or(CatalogError::NotFound)
 }
 
+/// Every SKU of a product, by `position`, with their prices. Empty for an
+/// unknown product.
+///
+/// # Errors
+/// The database error if they can't be read.
 pub async fn for_product(db: &PgPool, product_id: Uuid) -> Result<Vec<Sku>, sqlx::Error> {
     load(db, LoadBy::Product(product_id)).await
 }

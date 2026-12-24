@@ -11,7 +11,7 @@
 
 use std::{
     collections::HashMap,
-    sync::Mutex,
+    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -45,10 +45,13 @@ const SAMPLE: Measures = Measures {
 /// One courier service EasyParcel offers for a route, as it answers.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Quotation {
+    /// The service and the courier behind it.
     pub courier: Courier,
+    /// What it costs; read it with [`Quotation::price`].
     pub pricing: Pricing,
 }
 
+/// A courier service in a quotation, as EasyParcel describes it.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Courier {
     /// What booking asks for, e.g. `EP-CS050`.
@@ -62,20 +65,26 @@ pub struct Courier {
     /// JSON in a string: `{"type":"days","value":"3"}`.
     #[serde(default)]
     pub delivery_duration: Option<String>,
+    /// The courier collects from the shop (`service_method = "pickup"`).
     #[serde(default)]
     pub is_pickup: bool,
+    /// The shop drops parcels off (`service_method = "dropoff"`).
     #[serde(default)]
     pub is_dropoff: bool,
 }
 
+/// A quotation's price, as EasyParcel sends it: amounts are JSON numbers or
+/// strings, so read them with [`Quotation::price`], never as floats.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Pricing {
+    /// ISO 4217 code; MYR in practice.
     pub currency: String,
     /// Shipping, SST and EasyParcel's optional extras (SMS and email tracking…).
     pub total_amount: Value,
     /// Shipping alone, and its SST: what a booking without extras is charged.
     #[serde(default)]
     pub shipment_price: Option<Value>,
+    /// The SST on `shipment_price`.
     #[serde(default)]
     pub shipment_tax: Option<Value>,
 }
@@ -93,7 +102,12 @@ impl Quotation {
     /// What EasyParcel charges for it.
     ///
     /// We book without EasyParcel's extras (the shop sends its own emails), so
-    /// that's shipping plus SST, not `total_amount`.
+    /// that's shipping plus SST, not `total_amount`. When EasyParcel leaves
+    /// those out, `total_amount` is the best there is.
+    ///
+    /// # Errors
+    /// `Unavailable` for an unknown currency or an amount that isn't a
+    /// decimal number.
     pub fn price(&self) -> Result<Money, EasyParcelError> {
         let currency = Currency::from_code(&self.pricing.currency)
             .ok_or_else(|| EasyParcelError::Unavailable(format!("unknown currency {}", self.pricing.currency)))?;
@@ -106,6 +120,7 @@ impl Quotation {
     }
 
     /// A name for shoppers: "J&T Express (3 days)".
+    #[must_use]
     pub fn display_name(&self) -> String {
         let service = &self.courier.service_name;
         let name = service.split(" (").next().unwrap_or(service).trim();
@@ -137,25 +152,42 @@ impl Quotation {
 }
 
 /// Where parcels go from and to, as EasyParcel prices them.
+///
+/// Build it with [`EasyParcel::route_for`], which checks EasyParcel can
+/// price the destination at all.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Route {
+    /// The shop's ship-from postcode.
     pub origin_postcode: String,
+    /// The ship-from state, as an ISO 3166-2 code, e.g. `MY-13`.
     pub origin_subdivision: String,
+    /// The destination postcode.
     pub postcode: String,
+    /// The destination state, as an ISO 3166-2 code.
     pub subdivision: String,
 }
 
 /// A parcel as EasyParcel is told about it: whole centimetres, rounded up,
 /// and at least 100 g.
+///
+/// Two parcels with the same measures get the same prices, so quotes are
+/// asked for and cached per distinct measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Measures {
+    /// Grams, at least 100.
     pub weight_g: i64,
+    /// Whole centimetres, rounded up, at least 1.
     pub length_cm: i32,
+    /// Whole centimetres, rounded up, at least 1.
     pub width_cm: i32,
+    /// Whole centimetres, rounded up, at least 1.
     pub height_cm: i32,
 }
 
 impl Measures {
+    /// A parcel's measures as EasyParcel is told them: its actual weight
+    /// and its outside size.
+    #[must_use]
     pub fn of(parcel: &Parcel) -> Self {
         let cm = |mm: i32| ((mm + 9) / 10).max(1);
         Measures {
@@ -168,7 +200,7 @@ impl Measures {
 
     pub(super) fn json(&self) -> Value {
         json!({
-            "weight": self.weight_g as f64 / 1000.0,
+            "weight": crate::shipping::kilograms(self.weight_g),
             "length": self.length_cm, "width": self.width_cm, "height": self.height_cm,
         })
     }
@@ -192,14 +224,14 @@ pub(super) struct Cache(Mutex<HashMap<CacheKey, (Instant, Vec<Quotation>)>>);
 
 impl Cache {
     fn get(&self, key: &CacheKey) -> Option<Vec<Quotation>> {
-        let map = self.0.lock().expect("quote cache lock");
+        let map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         map.get(key)
             .filter(|(at, _)| at.elapsed() < CACHE_TTL)
             .map(|(_, q)| q.clone())
     }
 
     fn put(&self, key: CacheKey, quotes: Vec<Quotation>) {
-        let mut map = self.0.lock().expect("quote cache lock");
+        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if map.len() > 1000 {
             map.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
         }
@@ -236,16 +268,17 @@ fn cheapest(
     distinct: &[Measures],
     quotes: &[Vec<Quotation>],
 ) -> Result<Vec<(Quotation, usize)>, EasyParcelError> {
-    let of = |p: &Parcel| -> &[Quotation] {
-        let at = distinct
-            .iter()
-            .position(|m| *m == Measures::of(p))
-            .expect("every parcel was priced");
-        &quotes[at]
+    let of = |p: &Parcel| -> Option<&[Quotation]> {
+        let at = distinct.iter().position(|m| *m == Measures::of(p))?;
+        quotes.get(at).map(Vec::as_slice)
     };
     let mut best: Vec<(Quotation, Money, usize)> = Vec::new();
     for (n, plan) in plans.iter().enumerate() {
-        let parcels: Vec<&[Quotation]> = plan.parcels.iter().map(of).collect();
+        // Every parcel of every plan was priced; a plan with one that wasn't
+        // can't be offered, so it's skipped rather than trusted.
+        let Some(parcels) = plan.parcels.iter().map(of).collect::<Option<Vec<&[Quotation]>>>() else {
+            continue;
+        };
         let Some(first) = parcels.first() else { continue };
         for service in first.iter().map(|q| q.courier.service_id.clone()) {
             let Some((q, price)) = plan_price(&service, &parcels)? else {
@@ -333,14 +366,17 @@ impl EasyParcel {
             let shipments: Vec<Value> = asking
                 .iter()
                 .map(|m| {
-                    let mut s = json!({
-                        "sender": {"postcode": route.origin_postcode, "subdivision_code": route.origin_subdivision, "country": "MY"},
-                        "receiver": {"postcode": route.postcode, "subdivision_code": route.subdivision, "country": "MY"},
-                    });
-                    s.as_object_mut()
-                        .expect("an object")
-                        .extend(m.json().as_object().cloned().unwrap_or_default());
-                    s
+                    let mut s = serde_json::Map::new();
+                    s.insert(
+                        "sender".into(),
+                        json!({"postcode": route.origin_postcode, "subdivision_code": route.origin_subdivision, "country": "MY"}),
+                    );
+                    s.insert(
+                        "receiver".into(),
+                        json!({"postcode": route.postcode, "subdivision_code": route.subdivision, "country": "MY"}),
+                    );
+                    s.extend(m.json().as_object().cloned().unwrap_or_default());
+                    Value::Object(s)
                 })
                 .collect();
             let results: Vec<Result> = self
@@ -407,6 +443,7 @@ impl EasyParcel {
 
     /// The route for a shipment, if EasyParcel can price it: MYR, within
     /// Malaysia, a known state, and a ship-from address set.
+    #[must_use]
     pub fn route_for(settings: &ShippingSettings, req: &ShipmentRequest) -> Option<Route> {
         if req.currency != Currency::MYR || req.destination.country != "MY" || !settings.has_origin() {
             return None;

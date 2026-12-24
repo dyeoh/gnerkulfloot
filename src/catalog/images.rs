@@ -6,7 +6,7 @@
 //! and re-encode to WebP. Re-encoding also strips metadata such as the GPS
 //! location phones embed in photos.
 
-use std::io::Cursor;
+use std::{fmt::Write, io::Cursor};
 
 use bytes::Bytes;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, imageops::FilterType};
@@ -26,14 +26,23 @@ const MAX_DECODE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The result of processing one upload, ready to store.
 pub struct Processed {
+    /// Where the files go in storage: `images/` and a hash of the upload, so
+    /// the same picture uploaded twice shares one set of files.
     pub key_prefix: String,
+    /// Width in pixels, after turning the photo upright.
     pub width: u32,
+    /// Height in pixels, after turning the photo upright.
     pub height: u32,
+    /// The WebP files to store, as (storage key, bytes): one per size.
     pub files: Vec<(String, Bytes)>,
 }
 
 /// Validates, normalizes and resizes an uploaded image. CPU-heavy: call from
 /// a blocking thread.
+/// # Errors
+/// `UnsupportedImage` unless the bytes are a JPEG, PNG, WebP or GIF;
+/// `InvalidInput` if the image can't be decoded or is larger than 12,000
+/// pixels a side or the decoding memory limit.
 pub fn process(upload: &[u8]) -> Result<Processed, CatalogError> {
     let unsupported = || CatalogError::UnsupportedImage("upload a JPEG, PNG, WebP or GIF image".into());
     let format = image::guess_format(upload).map_err(|_| unsupported())?;
@@ -58,7 +67,11 @@ pub fn process(upload: &[u8]) -> Result<Processed, CatalogError> {
 
     // Same bytes in → same key out, so re-uploading an image stores nothing new.
     let digest = Sha256::digest(upload);
-    let hex: String = digest[..16].iter().map(|b| format!("{b:02x}")).collect();
+    let hex = digest[..16].iter().fold(String::with_capacity(32), |mut hex, b| {
+        // Writing to a String can't fail.
+        let _ = write!(hex, "{b:02x}");
+        hex
+    });
     let key_prefix = format!("images/{hex}");
 
     let files = VARIANTS
@@ -97,18 +110,29 @@ fn encode_webp(img: &DynamicImage) -> Bytes {
 /// An image as shown to API clients, with ready-to-use URLs.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ImageView {
+    /// The id to update or delete the image by.
     pub id: Uuid,
+    /// The variant it shows, if it's for one; `null` for the whole product.
     pub sku_id: Option<Uuid>,
+    /// Alt text for screen readers; may be empty.
     pub alt: String,
+    /// Width of the original in pixels.
     pub width: i32,
+    /// Height of the original in pixels.
     pub height: i32,
+    /// Display order among the product's images, lowest first.
     pub position: i32,
+    /// Where to fetch each size.
     pub urls: ImageUrls,
 }
 
+/// Ready-to-use URLs of one image's sizes, all WebP. Files never change, so
+/// they may be cached for good.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ImageUrls {
+    /// At most 1600 pixels on the longest side.
     pub large: String,
+    /// At most 400 pixels on the longest side.
     pub thumb: String,
 }
 
@@ -120,6 +144,8 @@ pub(crate) fn urls(storage: &Storage, key_prefix: &str) -> ImageUrls {
 }
 
 /// Images for one product, in display order.
+/// # Errors
+/// The database error if they can't be read.
 pub async fn for_product(db: &PgPool, storage: &Storage, product_id: Uuid) -> Result<Vec<ImageView>, sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT id, sku_id, key_prefix, alt, width, height, position FROM product_images
@@ -144,6 +170,11 @@ pub async fn for_product(db: &PgPool, storage: &Storage, product_id: Uuid) -> Re
 
 /// Processes an upload, stores its files and attaches it to a product
 /// (and optionally to one of its SKUs), at the end of the image list.
+/// # Errors
+/// `NotFound` for an unknown product; `InvalidInput` if `sku_id` isn't one
+/// of its variants or the image can't be read; `UnsupportedImage` for a
+/// file that isn't an image we take (see [`process`]); `Storage` if the files
+/// can't be stored.
 pub async fn upload(
     db: &PgPool,
     storage: &Storage,
@@ -183,6 +214,11 @@ pub async fn upload(
         storage.put(&key, data, "image/webp").await?;
     }
 
+    // Decoding refuses images anywhere near this big; the check keeps the
+    // columns honest if that limit ever moves.
+    let too_big = |_| CatalogError::InvalidInput("image is too large".into());
+    let width = i32::try_from(processed.width).map_err(too_big)?;
+    let height = i32::try_from(processed.height).map_err(too_big)?;
     let row = sqlx::query!(
         "INSERT INTO product_images (id, product_id, sku_id, key_prefix, width, height, alt, position)
          VALUES ($1, $2, $3, $4, $5, $6, $7,
@@ -192,8 +228,8 @@ pub async fn upload(
         product_id,
         sku_id,
         processed.key_prefix,
-        processed.width as i32,
-        processed.height as i32,
+        width,
+        height,
         alt,
     )
     .fetch_one(db)
@@ -203,8 +239,8 @@ pub async fn upload(
         id: row.id,
         sku_id,
         alt,
-        width: processed.width as i32,
-        height: processed.height as i32,
+        width,
+        height,
         position: row.position,
         urls: urls(storage, &processed.key_prefix),
     })
@@ -212,6 +248,9 @@ pub async fn upload(
 
 /// Detaches an image and deletes its files, unless another product still uses
 /// the same picture (uploads are content-addressed, so they can share files).
+/// # Errors
+/// `NotFound` for an unknown image; `Storage` if its files can't be deleted
+/// (the image is detached by then).
 pub async fn delete(db: &PgPool, storage: &Storage, image_id: Uuid) -> Result<(), CatalogError> {
     let prefix = sqlx::query_scalar!(
         "DELETE FROM product_images WHERE id = $1 RETURNING key_prefix",
@@ -235,6 +274,8 @@ pub async fn delete(db: &PgPool, storage: &Storage, image_id: Uuid) -> Result<()
 }
 
 /// Updates an image's alt text and/or position.
+/// # Errors
+/// `NotFound` for an unknown image.
 pub async fn update(
     db: &PgPool,
     image_id: Uuid,
@@ -260,7 +301,7 @@ mod tests {
     use super::*;
     use image::{Rgb, RgbImage, Rgba, RgbaImage};
 
-    fn png(img: DynamicImage) -> Vec<u8> {
+    fn png(img: &DynamicImage) -> Vec<u8> {
         let mut out = Cursor::new(Vec::new());
         img.write_to(&mut out, ImageFormat::Png).unwrap();
         out.into_inner()
@@ -268,7 +309,7 @@ mod tests {
 
     #[test]
     fn resizes_large_images_without_upscaling_small_ones() {
-        let big = png(DynamicImage::ImageRgb8(RgbImage::from_pixel(
+        let big = png(&DynamicImage::ImageRgb8(RgbImage::from_pixel(
             3200,
             1600,
             Rgb([200, 30, 30]),
@@ -280,7 +321,7 @@ mod tests {
         assert_eq!((large.width(), large.height()), (1600, 800));
         assert_eq!((thumb.width(), thumb.height()), (400, 200));
 
-        let small = png(DynamicImage::ImageRgb8(RgbImage::from_pixel(300, 200, Rgb([0, 0, 0]))));
+        let small = png(&DynamicImage::ImageRgb8(RgbImage::from_pixel(300, 200, Rgb([0, 0, 0]))));
         let p = process(&small).unwrap();
         let large = image::load_from_memory(&p.files[0].1).unwrap();
         assert_eq!((large.width(), large.height()), (300, 200));
@@ -288,7 +329,7 @@ mod tests {
 
     #[test]
     fn output_is_webp_and_content_addressed() {
-        let bytes = png(DynamicImage::ImageRgba8(RgbaImage::from_pixel(
+        let bytes = png(&DynamicImage::ImageRgba8(RgbaImage::from_pixel(
             50,
             50,
             Rgba([0, 0, 0, 0]),
@@ -310,7 +351,7 @@ mod tests {
         ));
         assert!(matches!(process(b"just text"), Err(CatalogError::UnsupportedImage(_))));
         // Right magic bytes, broken body.
-        let mut broken = png(DynamicImage::ImageRgb8(RgbImage::new(10, 10)));
+        let mut broken = png(&DynamicImage::ImageRgb8(RgbImage::new(10, 10)));
         broken.truncate(30);
         assert!(process(&broken).is_err());
     }

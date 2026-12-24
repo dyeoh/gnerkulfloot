@@ -1,0 +1,12 @@
+# Settings for the lints configured in Cargo.toml's [lints] table.
+
+# Tests are allowed to panic: a failed unwrap is a failed test, with the
+# location in the message.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+
+# Vendor and product names that are CamelCase words, not code. `doc_markdown`
+# would otherwise want them in backticks. ".." keeps clippy's own list.
+doc-valid-idents = ["EasyParcel", "HitPay", "OpenID", "OpenAPI", "MinIO", "DuitNow", "DigitalOcean", ".."]

@@ -43,6 +43,7 @@ struct Tracked {
 }
 
 #[derive(Deserialize)]
+#[expect(clippy::struct_field_names, reason = "the fields are EasyParcel's JSON names")]
 struct Event {
     event_date: Option<String>,
     shipment_status_code: Option<i32>,
@@ -51,6 +52,7 @@ struct Event {
 }
 
 #[derive(Deserialize)]
+#[expect(clippy::struct_field_names, reason = "the fields are EasyParcel's JSON names")]
 struct Details {
     shipment_number: Option<String>,
     order_number: Option<String>,
@@ -274,6 +276,10 @@ impl EasyParcel {
     /// where every recent shipment could be read: failed, so staff can book
     /// again.
     async fn resolve_unconfirmed(&self) -> Result<(), EasyParcelError> {
+        #[derive(Deserialize)]
+        struct Listed {
+            shipment_number: String,
+        }
         let stuck = sqlx::query!(
             "UPDATE shipments SET updated_at = now()
              WHERE id IN (
@@ -287,10 +293,6 @@ impl EasyParcel {
         .await?;
         if stuck.is_empty() {
             return Ok(());
-        }
-        #[derive(Deserialize)]
-        struct Listed {
-            shipment_number: String,
         }
         // EasyParcel's list ignores filters and doesn't include the reference, so
         // look at the recent shipments we don't already know.
@@ -377,6 +379,10 @@ impl EasyParcel {
 
     /// A webhook said a shipment changed: check it on the next pass. The body
     /// is only used to find the shipment, since EasyParcel doesn't sign it.
+    /// A body naming no shipment we know is ignored.
+    ///
+    /// # Errors
+    /// Only database errors.
     pub async fn webhook_hint(&self, body: &Value) -> Result<(), sqlx::Error> {
         let field = |k: &str| {
             body.get(k)

@@ -43,6 +43,10 @@ pub async fn hold(conn: &mut PgConnection, lines: &[LineInput]) -> Result<(), Ch
 /// Puts the stock held by these orders back. The caller must have locked the
 /// orders and must change their status in the same transaction, so stock is
 /// never returned twice.
+///
+/// # Errors
+/// The database error if a stock update fails; the caller's transaction
+/// should then roll back with the status change.
 pub async fn release(conn: &mut PgConnection, order_ids: &[Uuid]) -> Result<(), sqlx::Error> {
     let totals = sqlx::query!(
         r#"SELECT sku_id, SUM(quantity)::int AS "quantity!" FROM order_lines

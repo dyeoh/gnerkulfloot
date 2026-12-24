@@ -12,7 +12,7 @@
 use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use time::{Date, Duration, OffsetDateTime, UtcOffset, format_description::well_known::Iso8601};
+use time::{Date, Duration, OffsetDateTime, format_description::well_known::Iso8601, macros::offset};
 use uuid::Uuid;
 
 use super::{
@@ -50,10 +50,14 @@ pub struct BookRequest {
 /// A service staff can book for an order, at what EasyParcel charges.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct ServiceQuote {
+    /// What to send as `service_id` to book it, e.g. `EP-CS050`.
     pub service_id: String,
     /// e.g. "J&T Express (3 days)".
     pub name: String,
+    /// The courier's company name.
     pub courier_name: String,
+    /// True when the courier collects from the shop; false when staff drop
+    /// the parcels off.
     pub pickup: bool,
     /// What booking it charges the wallet.
     pub cost: Money,
@@ -61,33 +65,50 @@ pub struct ServiceQuote {
     pub chosen_at_checkout: bool,
 }
 
+/// Why booking or cancelling didn't happen. Each becomes a problem response
+/// with a stable `code` (in brackets) for the admin app to branch on.
 #[derive(Debug, thiserror::Error)]
 pub enum BookingError {
+    /// The order isn't paid; its status is given. (`not_paid`, 409)
     #[error("only paid orders can be shipped; this one is {0}")]
     NotPaid(String),
+    /// Nothing left to book. (`already_booked`, 409)
     #[error("every parcel of this order is booked already; cancel them first")]
     AlreadyBooked,
+    /// Cancelling, but no parcel is booked. (`no_shipment`, 409)
     #[error("there's no shipment to cancel")]
     NoShipment,
+    /// A pickup order: nothing to send. (`not_shippable`, 409)
     #[error("this order is being picked up from the shop, so there's nothing to ship")]
     NotShippable,
+    /// The shopper chose a non-EasyParcel option, so staff must name the
+    /// service. (`service_required`, 400)
     #[error("choose a service_id: the shopper didn't pick an EasyParcel option")]
     ServiceRequired,
     #[error(
         "set the full ship-from address (name, phone, address, city, postcode, state) in the shipping settings first"
     )]
+    /// The ship-from address in the shipping settings is missing parts the
+    /// label needs. (`origin_incomplete`, 409)
     OriginIncomplete,
+    /// `collection_date` isn't `YYYY-MM-DD`, or is in the past.
+    /// (`invalid_collection_date`, 400)
     #[error("collection_date must be a date like 2026-10-16, today or later")]
     BadDate,
+    /// EasyParcel refused for lack of wallet credit; its message is given.
+    /// (`insufficient_balance`, 409)
     #[error("the EasyParcel wallet doesn't have enough credit: {0}")]
     InsufficientBalance(String),
     /// Sent, but EasyParcel's answer never arrived. It may have been booked.
     #[error("EasyParcel didn't confirm the booking ({0}); it may still have gone through, so it's being checked")]
     Unconfirmed(String),
+    /// EasyParcel refused or couldn't be reached, or isn't connected.
     #[error(transparent)]
     EasyParcel(#[from] EasyParcelError),
+    /// Loading or updating the order failed, e.g. `NotFound`.
     #[error(transparent)]
     Checkout(#[from] CheckoutError),
+    /// Reading or writing shipments failed.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -202,8 +223,7 @@ fn origin_complete(o: &Origin) -> bool {
 
 /// Tomorrow in Malaysia (UTC+8).
 fn tomorrow() -> Date {
-    let myt = UtcOffset::from_hms(8, 0, 0).expect("valid offset");
-    (OffsetDateTime::now_utc().to_offset(myt) + Duration::days(1)).date()
+    (OffsetDateTime::now_utc().to_offset(offset!(+8)) + Duration::days(1)).date()
 }
 
 /// The order's parcels with no booking under way or made.
@@ -238,7 +258,12 @@ impl EasyParcel {
 
     /// The services staff can book for a paid order's parcels still to book
     /// (or all of them, once they're booked), cheapest first, at cost for
-    /// them all.
+    /// them all. Empty when EasyParcel can't price the destination or the
+    /// ship-from address isn't set.
+    ///
+    /// # Errors
+    /// `NotShippable` for a pickup order, `Checkout(NotFound)` for an
+    /// unknown order, `EasyParcel` when it can't be asked.
     pub async fn quotes_for_order(&self, order_id: Uuid) -> Result<Vec<ServiceQuote>, BookingError> {
         let mut conn = self.db.acquire().await?;
         let order = orders::load(&mut conn, order_id).await?;
@@ -296,6 +321,10 @@ impl EasyParcel {
     /// until the sweep learns from EasyParcel whether they went through. When
     /// EasyParcel refuses some parcels and books the rest, the booked ones are
     /// kept and the refusal returned: booking again books the others.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "rows written before EasyParcel is called and settled after; kept together so that order is plain"
+    )]
     pub async fn book(
         &self,
         order_id: Uuid,
@@ -527,6 +556,12 @@ impl EasyParcel {
     /// won't cancel one (already collected, or past its 7-day window). The
     /// ones it did cancel stay cancelled.
     pub async fn cancel(&self, order_id: Uuid) -> Result<(), BookingError> {
+        #[derive(Deserialize)]
+        struct Cancelled {
+            status: String,
+            message: Option<String>,
+            shipment_number: Option<String>,
+        }
         let rows = sqlx::query!(
             r#"SELECT id, shipment_number AS "shipment_number!" FROM shipments
                WHERE order_id = $1 AND status = 'booked' AND shipment_number IS NOT NULL"#,
@@ -536,12 +571,6 @@ impl EasyParcel {
         .await?;
         if rows.is_empty() {
             return Err(BookingError::NoShipment);
-        }
-        #[derive(Deserialize)]
-        struct Cancelled {
-            status: String,
-            message: Option<String>,
-            shipment_number: Option<String>,
         }
         let list: Vec<Value> = rows
             .iter()
@@ -621,7 +650,7 @@ fn submit_body(
     date: Date,
     parcels: &[(Uuid, Parcel)],
 ) -> Value {
-    let kg = |g: i64| g as f64 / 1000.0;
+    let kg = crate::shipping::kilograms;
     let o = &settings.origin;
     let a = &order.shipping_address;
     let (sender_cc, sender_phone) = phone(&o.phone);
@@ -676,10 +705,9 @@ fn submit_body(
                 // No paid extras: the shop sends its own tracking emails.
                 "feature": {},
             });
-            shipment
-                .as_object_mut()
-                .expect("an object")
-                .extend(m.json().as_object().cloned().unwrap_or_default());
+            if let Value::Object(fields) = &mut shipment {
+                fields.extend(m.json().as_object().cloned().unwrap_or_default());
+            }
             shipment
         })
         .collect();

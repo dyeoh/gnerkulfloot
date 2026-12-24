@@ -47,6 +47,8 @@ const CODE_TTL_SECS: i64 = 120;
 pub struct ExternalIdentity {
     /// The provider's stable id for the account. Emails can change; this can't.
     pub subject: String,
+    /// The account's email, if the provider shared one. Only used to link or
+    /// create an account when `email_verified` is true.
     pub email: Option<String>,
     /// Whether the provider has confirmed the person controls `email`.
     pub email_verified: bool,
@@ -54,9 +56,15 @@ pub struct ExternalIdentity {
 
 /// What a provider needs to build the address we send the browser to.
 pub struct AuthorizeRequest<'a> {
+    /// Our callback for this provider ([`callback_url`]); the provider must
+    /// have it registered exactly.
     pub redirect_uri: &'a str,
+    /// Random, single-use; the provider echoes it to the callback, which finds
+    /// the attempt by it.
     pub state: &'a str,
+    /// Random; must come back inside the ID token (OpenID Connect providers).
     pub nonce: &'a str,
+    /// PKCE S256 challenge of the attempt's code verifier.
     pub code_challenge: &'a str,
 }
 
@@ -97,6 +105,8 @@ impl From<jsonwebtoken::errors::Error> for ProviderError {
     }
 }
 
+/// The configured adapters, by the id chosen in `auth.sign_in_with` (the
+/// `{id}` in `/v1/auth/sign-in/{id}`).
 pub type SignInAdapters = BTreeMap<String, Arc<dyn SignInAdapter>>;
 
 /// Builds the configured adapters.
@@ -120,9 +130,9 @@ pub fn from_config(config: &Config) -> anyhow::Result<SignInAdapters> {
                 "auth.sign_in_with.{id}: ids may only use a-z, 0-9, - and _"
             );
             let adapter: Arc<dyn SignInAdapter> = match cfg {
-                SignInConfig::Oidc(c) => Arc::new(Oidc::new(c)),
+                SignInConfig::Oidc(c) => Arc::new(Oidc::new(c)?),
                 SignInConfig::Apple(c) => Arc::new(apple::new(c).with_context(|| format!("auth.sign_in_with.{id}"))?),
-                SignInConfig::Github(c) => Arc::new(Github::new(c)),
+                SignInConfig::Github(c) => Arc::new(Github::new(c)?),
             };
             Ok((id.clone(), adapter))
         })
@@ -132,32 +142,51 @@ pub fn from_config(config: &Config) -> anyhow::Result<SignInAdapters> {
 /// Why a sign-in didn't work. The storefront receives `code()` as `?error=`.
 #[derive(Debug, thiserror::Error)]
 pub enum SignInError {
+    /// No adapter has that id. `unknown_provider`; 404 from the API.
     #[error("no such sign-in option")]
     UnknownProvider,
+    /// `return_to` isn't on an origin in `server.cors_origins`.
+    /// `bad_return_to`; 400 from the API.
     #[error("return_to must be an address on one of the shop's own sites (server.cors_origins)")]
     BadReturnTo,
+    /// The callback's `state` is missing, unknown, used or older than ten
+    /// minutes. `expired`; 400 from the API.
     #[error("this sign-in has expired or was already used, please start again")]
     ExpiredAttempt,
+    /// The storefront's one-time code is unknown, used or over two minutes
+    /// old. `invalid_code`; 401 from the API.
     #[error("this sign-in code has expired or was already used")]
     InvalidCode,
+    /// The person cancelled at the provider, or it sent no code. `cancelled`.
     #[error("sign-in was cancelled")]
     Cancelled,
+    /// No linked account, and the provider didn't vouch for an email we could
+    /// link or create one by. `email_not_verified`.
     #[error("the provider hasn't confirmed this email address")]
     EmailNotVerified,
+    /// No account has the email, and customer accounts are off so none is
+    /// created. `no_account`.
     #[error("there's no account for this email address")]
     NoAccount,
+    /// The account is a customer's while customer accounts are off.
+    /// `customer_accounts_disabled`; 403 from the API.
     #[error("customer accounts are turned off; checkout works without one")]
     CustomerAccountsDisabled,
+    /// The provider failed or sent something we couldn't verify. Logged;
+    /// `failed` to the storefront.
     #[error(transparent)]
     Provider(#[from] ProviderError),
+    /// Creating the account failed. `failed` to the storefront.
     #[error(transparent)]
     Auth(#[from] AuthError),
+    /// The database failed. `failed` to the storefront, 500 from the API.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
 
 impl SignInError {
     /// Stable code for the storefront to branch on.
+    #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
             SignInError::UnknownProvider => "unknown_provider",
@@ -188,6 +217,7 @@ impl From<SignInError> for AppError {
 }
 
 /// Where the provider sends the browser back to, for provider `id`.
+#[must_use]
 pub fn callback_url(public_url: &str, id: &str) -> String {
     format!("{}/v1/auth/sign-in/{id}/callback", public_url.trim_end_matches('/'))
 }
@@ -198,11 +228,9 @@ pub fn callback_url(public_url: &str, id: &str) -> String {
 pub(crate) fn check_return_to(return_to: &str, allowed_origins: &[String]) -> Option<Url> {
     let url = Url::parse(return_to).ok()?;
     let origin = url.origin().ascii_serialization();
-    let allowed = allowed_origins.iter().any(|o| {
-        Url::parse(o)
-            .map(|o| o.origin().ascii_serialization() == origin)
-            .unwrap_or(false)
-    });
+    let allowed = allowed_origins
+        .iter()
+        .any(|o| Url::parse(o).is_ok_and(|o| o.origin().ascii_serialization() == origin));
     (allowed && url.origin().is_tuple()).then_some(url)
 }
 
@@ -211,6 +239,11 @@ fn pkce_challenge(verifier: &str) -> String {
 }
 
 /// Step 1: remembers the attempt and returns the provider page to send the browser to.
+///
+/// # Errors
+/// `UnknownProvider` for an id that isn't configured (or with no
+/// `server.public_url`), `BadReturnTo` for a `return_to` off the shop's own
+/// origins, `Provider` if the provider's discovery document can't be read.
 pub async fn start(
     db: &PgPool,
     adapters: &SignInAdapters,
@@ -256,7 +289,9 @@ pub async fn start(
 #[derive(Debug, Default, serde::Deserialize, utoipa::IntoParams, utoipa::ToSchema)]
 #[into_params(parameter_in = Query)]
 pub struct CallbackParams {
+    /// The `state` we sent; identifies the attempt.
     pub state: Option<String>,
+    /// The provider's authorization code, on success.
     pub code: Option<String>,
     /// Set instead of `code` when the person cancelled or the provider refused.
     pub error: Option<String>,
@@ -413,7 +448,12 @@ async fn issue_code(db: &PgPool, user_id: Uuid) -> Result<String, SignInError> {
     Ok(code)
 }
 
-/// Step 3: trades a one-time code for a session.
+/// Step 3: trades a one-time code for a session. Also claims guest orders
+/// placed with the account's email, if it's verified.
+///
+/// # Errors
+/// `InvalidCode` for an unknown, used or expired code;
+/// `CustomerAccountsDisabled` for a customer while customer accounts are off.
 pub async fn complete(db: &PgPool, cfg: &AuthConfig, code: &str) -> Result<LoggedIn, SignInError> {
     let mut tx = db.begin().await?;
     let user = sqlx::query_as!(

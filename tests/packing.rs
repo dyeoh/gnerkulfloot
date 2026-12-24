@@ -5,6 +5,7 @@ mod common;
 
 use axum::http::StatusCode;
 use common::{admin_token, send};
+use gnerkulfloot::shipping::suggest;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -164,7 +165,6 @@ async fn box_sizes_are_suggested_from_the_catalogue_and_past_orders(db: PgPool) 
     )
     .await;
 
-    use gnerkulfloot::shipping::suggest;
     let baskets = suggest::samples(&mut db.acquire().await.unwrap()).await.unwrap();
     // Three variants alone, six pairs, one order.
     assert_eq!(baskets.len(), 3 + 6 + 1);

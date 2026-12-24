@@ -15,7 +15,7 @@ use super::{
     quote::{self, LineInput, QuoteRequest},
 };
 use crate::{
-    auth::{Role, User, users},
+    auth::{Role, User, session::random_bytes, users},
     catalog::storefront::{Page, paging},
     jobs::{self, Job},
     mail::OrderEmail,
@@ -32,19 +32,41 @@ const IDEMPOTENCY_SCOPE: &str = "orders";
 /// Expired orders are released in batches so one sweep never holds locks for long.
 const EXPIRE_BATCH: i64 = 100;
 
+/// Where an order is in its life. Stored as text in `orders.status` and sent
+/// in JSON with these `snake_case` names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, utoipa::ToSchema)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum OrderStatus {
     /// Placed and holding stock until paid or `expires_at`.
     PendingPayment,
+    /// Paid, by the payment provider's confirmation or by staff; waiting to be
+    /// sent or collected.
     Paid,
     /// A pickup order the shop has ready; the customer's been told to come.
     ReadyForPickup,
+    /// Sent to the customer, or collected for a pickup order.
     Fulfilled,
+    /// Cancelled before payment; its stock went back on sale.
     Cancelled,
     /// Not paid in time; its stock went back on sale.
     Expired,
+}
+
+impl OrderStatus {
+    /// The status as it's stored and sent in JSON, e.g. `"pending_payment"`,
+    /// for messages that name it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PendingPayment => "pending_payment",
+            Self::Paid => "paid",
+            Self::ReadyForPickup => "ready_for_pickup",
+            Self::Fulfilled => "fulfilled",
+            Self::Cancelled => "cancelled",
+            Self::Expired => "expired",
+        }
+    }
 }
 
 /// What a client sends to place an order. Serialized as-is to fingerprint
@@ -54,35 +76,60 @@ pub struct NewOrder {
     /// ISO 4217 code; defaults to the shop's currency.
     #[schema(value_type = Option<String>, example = "MYR")]
     pub currency: Option<Currency>,
+    /// Where order emails go. Required; stored lower-cased.
     pub email: String,
+    /// What to buy. Prices are worked out on the server; none are sent.
     pub lines: Vec<LineInput>,
+    /// Where to deliver. For pickup (`pickup:shop`) only `name` and `phone`
+    /// are needed.
     pub shipping_address: Address,
+    /// An option `id` from a quote for this basket and address. Left out, the
+    /// cheapest delivery is used, or pickup when that's all there is.
     pub shipping_option_id: Option<String>,
+    /// Optional note for the shop, up to 1000 characters.
     #[serde(default)]
     pub notes: String,
 }
 
+/// An order as its customer (or staff) sees it, with the prices, shipping
+/// and tax fixed when it was placed.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct OrderView {
+    /// Use with `GET /v1/orders/{id}`, sending the `X-Order-Token` as a guest.
     pub id: Uuid,
+    /// A short, increasing number to show customers and staff ("#1042").
     pub number: i64,
+    /// Where the order is now; see `expires_at`, `paid_at` and the other times.
     pub status: OrderStatus,
+    /// Where order emails go.
     pub email: String,
+    /// ISO 4217 code every amount on the order is in.
     #[schema(value_type = String)]
     pub currency: Currency,
+    /// What was bought, at the prices charged.
     pub lines: Vec<OrderLineView>,
+    /// The lines added up, before shipping (and tax added on top).
     pub subtotal: Money,
+    /// The shipping option chosen at checkout, with its price.
     pub shipping: ShippingOption,
+    /// The tax rate applied and the tax the order carries.
     pub tax: OrderTax,
+    /// What the customer pays.
     pub total: Money,
+    /// As entered, trimmed.
     pub shipping_address: Address,
+    /// The customer's note to the shop; may be empty.
     pub notes: String,
     /// How it was paid: a payment adapter id, or `manual` when staff marked it.
     pub paid_via: Option<String>,
+    /// While `pending_payment`: when the order lapses and its stock is released
+    /// if still unpaid.
     #[serde(with = "time::serde::rfc3339")]
     pub expires_at: OffsetDateTime,
+    /// When payment was confirmed; `null` until then.
     #[serde(with = "time::serde::rfc3339::option")]
     pub paid_at: Option<OffsetDateTime>,
+    /// When it was cancelled; `null` unless it was.
     #[serde(with = "time::serde::rfc3339::option")]
     pub cancelled_at: Option<OffsetDateTime>,
     /// When staff said a pickup order was ready to collect.
@@ -91,6 +138,7 @@ pub struct OrderView {
     /// When staff marked it sent (or, for pickup, collected).
     #[serde(with = "time::serde::rfc3339::option")]
     pub fulfilled_at: Option<OffsetDateTime>,
+    /// When it was placed.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     /// The first parcel booked with a carrier, once there is one: courier and
@@ -101,24 +149,40 @@ pub struct OrderView {
     pub parcels: Vec<OrderParcel>,
 }
 
+/// One line of an order. Names, codes and prices are copied when the order
+/// is placed, so later catalog edits don't change it.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct OrderLineView {
+    /// The SKU bought.
     pub sku_id: Uuid,
+    /// Its product.
     pub product_id: Uuid,
+    /// The product's name when the order was placed.
     pub product_name: String,
+    /// The SKU's code when the order was placed.
     pub sku_code: String,
+    /// The variant's name when the order was placed; may be empty.
     pub sku_name: String,
+    /// How many were bought.
     pub quantity: i32,
+    /// Price of one, as charged.
     pub unit_price: Money,
+    /// `unit_price` × `quantity`.
     pub subtotal: Money,
+    /// Tax on this line; already in `subtotal` when prices include tax.
     pub tax: Money,
 }
 
+/// The tax applied to an order, fixed when it was placed.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct OrderTax {
+    /// Label to show, e.g. "SST".
     pub name: String,
+    /// Hundredths of a percent: 6% is 600.
     pub rate_bp: i32,
+    /// Whether the prices already include `amount` (so it isn't added on top).
     pub prices_include_tax: bool,
+    /// Tax on the lines plus, where the rule says so, on shipping.
     pub amount: Money,
 }
 
@@ -126,14 +190,19 @@ pub struct OrderTax {
 /// order later; it is only ever shown here.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct PlacedOrder {
+    /// The order as placed.
     pub order: OrderView,
+    /// The guest's key to this order: send it as `X-Order-Token` to view or pay
+    /// for it. Keep it; it can't be fetched again.
     pub access_token: String,
 }
 
 /// Whether a placed-order response is new or a replay of an earlier request
 /// with the same Idempotency-Key.
 pub enum Placement {
+    /// A new order; the value is the response body to send.
     Created(Value),
+    /// The response stored for the earlier request with this key, to send again.
     Replayed(Value),
 }
 
@@ -161,6 +230,10 @@ fn validate_idempotency_key(key: &str) -> Result<(), CheckoutError> {
 /// `OutOfStock` / `Unavailable` for a problem line, `ShippingUnavailable` when
 /// nothing ships to the address, `IdempotencyMismatch` when a key is reused
 /// for a different request.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one use case, one transaction: its steps share it and read best in order"
+)]
 pub async fn place(
     db: &PgPool,
     pricing: &Pricing<'_>,
@@ -172,7 +245,7 @@ pub async fn place(
     if let Some(key) = idempotency_key {
         validate_idempotency_key(key)?;
     }
-    let request_hash = Sha256::digest(serde_json::to_vec(&req).expect("order request serializes")).to_vec();
+    let request_hash = Sha256::digest(crate::db::json_bytes(&req)?).to_vec();
 
     // Fast path for retries: replay before re-pricing, so a retry still gets
     // its original order even if, say, a product was archived since.
@@ -264,9 +337,7 @@ pub async fn place(
         .collect();
     inventory::hold(&mut tx, &lines).await?;
 
-    let mut token_bytes = [0u8; 24];
-    getrandom::fill(&mut token_bytes).expect("the OS random number generator is available");
-    let access_token = format!("ord_{}", URL_SAFE_NO_PAD.encode(token_bytes));
+    let access_token = format!("ord_{}", URL_SAFE_NO_PAD.encode(random_bytes::<24>()));
     let id = Uuid::now_v7();
     let expires_at = OffsetDateTime::now_utc() + Duration::minutes(pricing.checkout.payment_window_minutes);
     let shipping_amount = shipping.price.amount;
@@ -287,8 +358,8 @@ pub async fn place(
         quote.tax.prices_include_tax,
         quote.tax.name,
         quote.tax.rate_bp,
-        serde_json::to_value(&shipping).expect("shipping option serializes"),
-        serde_json::to_value(&address).expect("address serializes"),
+        crate::db::json(&shipping)?,
+        crate::db::json(&address)?,
         notes,
         hash_token(&access_token),
         expires_at,
@@ -313,7 +384,7 @@ pub async fn place(
             l.unit_price.amount,
             l.subtotal.amount,
             l.tax.amount,
-            position as i32,
+            i32::try_from(position).unwrap_or(i32::MAX),
         )
         .execute(&mut *tx)
         .await?;
@@ -332,7 +403,7 @@ pub async fn place(
     .await?;
 
     let order = load(&mut tx, id).await?;
-    let body = serde_json::to_value(PlacedOrder { order, access_token }).expect("order serializes");
+    let body = crate::db::json(&PlacedOrder { order, access_token })?;
     if let Some(key) = idempotency_key {
         sqlx::query!(
             "UPDATE idempotency_keys SET response_body = $3 WHERE scope = $1 AND key = $2",
@@ -368,6 +439,12 @@ async fn find_replay(conn: &mut PgConnection, key: &str, request_hash: &[u8]) ->
 }
 
 /// Loads an order with its lines.
+/// For code that already knows the caller may see it: no access check here
+/// (see [`view`]).
+///
+/// # Errors
+/// `NotFound` for an unknown id; `InvalidState` if a stored currency,
+/// shipping option or address can't be read back; database errors.
 pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<OrderView, CheckoutError> {
     let o = sqlx::query!(
         r#"SELECT id, number, status AS "status: OrderStatus", email, currency, subtotal_amount, shipping_amount,
@@ -438,6 +515,10 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<OrderView, Checko
 }
 
 /// Why staff need to look at this order, if they do.
+/// `None` when nothing needs a person, or the order doesn't exist.
+///
+/// # Errors
+/// The database error if it can't be read.
 pub async fn review_reason(db: &PgPool, id: Uuid) -> Result<Option<String>, sqlx::Error> {
     Ok(
         sqlx::query_scalar!("SELECT review_reason FROM orders WHERE id = $1", id)
@@ -449,6 +530,11 @@ pub async fn review_reason(db: &PgPool, id: Uuid) -> Result<Option<String>, sqlx
 
 /// Loads an order for someone who presented an access token and/or is logged in.
 /// Anyone not allowed to see it gets `NotFound`, so order ids can't be probed.
+/// Staff and admins see every order; a customer sees their own; anyone with
+/// the order's access token sees that one.
+///
+/// # Errors
+/// `NotFound` as above; otherwise as [`load`].
 pub async fn view(db: &PgPool, id: Uuid, token: Option<&str>, user: Option<&User>) -> Result<OrderView, CheckoutError> {
     let access = sqlx::query!("SELECT customer_id, access_token_hash FROM orders WHERE id = $1", id)
         .fetch_optional(db)
@@ -478,10 +564,7 @@ pub async fn cancel(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutError> {
     if status != OrderStatus::PendingPayment {
         return Err(CheckoutError::InvalidState(format!(
             "only orders awaiting payment can be cancelled; this one is {}",
-            serde_json::to_value(status)
-                .expect("status serializes")
-                .as_str()
-                .unwrap_or("?")
+            status.as_str()
         )));
     }
     inventory::release(&mut tx, &[id]).await?;
@@ -512,10 +595,7 @@ pub async fn fulfil(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutError> {
     if !matches!(status, OrderStatus::Paid | OrderStatus::ReadyForPickup) {
         return Err(CheckoutError::InvalidState(format!(
             "only paid orders can be marked sent; this one is {}",
-            serde_json::to_value(status)
-                .expect("status serializes")
-                .as_str()
-                .unwrap_or("?")
+            status.as_str()
         )));
     }
     sqlx::query!(
@@ -550,10 +630,7 @@ pub async fn mark_ready(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutErro
     if row.status != OrderStatus::Paid {
         return Err(CheckoutError::InvalidState(format!(
             "only paid orders can be ready to collect; this one is {}",
-            serde_json::to_value(row.status)
-                .expect("status serializes")
-                .as_str()
-                .unwrap_or("?")
+            row.status.as_str()
         )));
     }
     sqlx::query!(
@@ -579,6 +656,9 @@ pub async fn mark_ready(db: &PgPool, id: Uuid) -> Result<OrderView, CheckoutErro
 /// Expires unpaid orders past their payment window and puts their stock back.
 /// Safe to run on every instance at once: each order is claimed by exactly one
 /// sweep (`SKIP LOCKED`). Returns how many orders were expired.
+/// # Errors
+/// The database error if a batch can't be expired; batches already done
+/// stay done.
 pub async fn expire_due(db: &PgPool) -> Result<u64, sqlx::Error> {
     let mut total = 0;
     loop {
@@ -602,7 +682,7 @@ pub async fn expire_due(db: &PgPool) -> Result<u64, sqlx::Error> {
         .await?;
         tx.commit().await?;
         total += ids.len() as u64;
-        if (ids.len() as i64) < EXPIRE_BATCH {
+        if i64::try_from(ids.len()).unwrap_or(i64::MAX) < EXPIRE_BATCH {
             return Ok(total);
         }
     }
@@ -611,25 +691,42 @@ pub async fn expire_due(db: &PgPool) -> Result<u64, sqlx::Error> {
 /// One row in an order list.
 #[derive(Debug, Serialize, FromRow)]
 pub struct OrderSummaryRow {
+    /// The order's id.
     pub id: Uuid,
+    /// The number shown to customers and staff.
     pub number: i64,
+    /// Where the order is now.
     pub status: OrderStatus,
+    /// The customer's email.
     pub email: String,
+    /// ISO 4217 code, as stored.
     pub currency: String,
+    /// Minor units of `currency`.
     pub total_amount: i64,
+    /// Units across all lines.
     pub item_count: i64,
+    /// When it was placed.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
 
+/// One order in a list: enough for a row in an order table.
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub struct OrderSummary {
+    /// Fetch the whole order with this.
     pub id: Uuid,
+    /// The number shown to customers and staff.
     pub number: i64,
+    /// Where the order is now.
     pub status: OrderStatus,
+    /// The customer's email.
     pub email: String,
+    /// What the customer pays; `null` only if the stored currency is no longer
+    /// known.
     pub total: Option<Money>,
+    /// Units across all lines.
     pub item_count: i64,
+    /// When it was placed, RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -648,8 +745,10 @@ impl From<OrderSummaryRow> for OrderSummary {
     }
 }
 
+/// Filters and paging for order lists.
 #[derive(Deserialize, Default, utoipa::IntoParams)]
 pub struct ListQuery {
+    /// Only orders with this status.
     #[param(inline)]
     pub status: Option<OrderStatus>,
     /// Matches an order number exactly, or part of an email address.
@@ -660,11 +759,14 @@ pub struct ListQuery {
     /// 1-based page number.
     #[param(minimum = 1, default = 1)]
     pub page: Option<u32>,
+    /// Orders per page, 1–100.
     #[param(minimum = 1, maximum = 100, default = 24)]
     pub per_page: Option<u32>,
 }
 
 /// Lists orders newest first, optionally for one customer only.
+/// # Errors
+/// The database error if the list can't be read.
 pub async fn list(db: &PgPool, q: ListQuery, customer_id: Option<Uuid>) -> Result<Page<OrderSummary>, sqlx::Error> {
     let (page, per_page) = paging(q.page, q.per_page);
     let mut sql = QueryBuilder::<Postgres>::new(
@@ -695,4 +797,25 @@ pub async fn list(db: &PgPool, q: ListQuery, customer_id: Option<Uuid>) -> Resul
         .push_bind(i64::from((page - 1) * per_page));
     let rows = sql.build_query_as::<OrderSummaryRow>().fetch_all(db).await?;
     Ok(Page::new(rows.into_iter().map(Into::into).collect(), page, per_page))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OrderStatus;
+
+    /// `as_str` is written out by hand, so it must keep agreeing with the
+    /// names serde (and so the database and the API) use.
+    #[test]
+    fn status_names_match_serde() {
+        for status in [
+            OrderStatus::PendingPayment,
+            OrderStatus::Paid,
+            OrderStatus::ReadyForPickup,
+            OrderStatus::Fulfilled,
+            OrderStatus::Cancelled,
+            OrderStatus::Expired,
+        ] {
+            assert_eq!(serde_json::to_value(status).unwrap(), status.as_str());
+        }
+    }
 }

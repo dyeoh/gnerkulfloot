@@ -20,13 +20,16 @@ use crate::{catalog::products::Packing, money::Money};
 /// A destination to price, e.g. Kuala Lumpur.
 #[derive(Clone, Debug)]
 pub struct Place {
+    /// Shown in the report's first column.
     pub label: String,
+    /// The destination's postcode.
     pub postcode: String,
     /// A state name as checkout sends it, e.g. "Kuala Lumpur".
     pub state: String,
 }
 
 /// Capital cities and a few large towns, West and East.
+#[must_use]
 pub fn default_places() -> Vec<Place> {
     [
         ("Kuala Lumpur", "50450", "Kuala Lumpur"),
@@ -49,7 +52,9 @@ pub fn default_places() -> Vec<Place> {
 /// One destination and weight.
 #[derive(Debug)]
 pub struct Row {
+    /// The place's label.
     pub place: String,
+    /// The parcel weight priced, in grams.
     pub weight_g: i64,
     /// The cheapest flat rate, with its name.
     pub flat: Option<(String, Money)>,
@@ -106,7 +111,7 @@ pub async fn compare(
                 .await
                 .map_err(|e| match e {
                     super::ShippingError::Database(e) => e,
-                    other => sqlx::Error::Protocol(other.to_string()),
+                    other @ super::ShippingError::Provider(_) => sqlx::Error::Protocol(other.to_string()),
                 })?
                 .into_iter()
                 .min_by_key(|o| o.price.amount)
@@ -121,7 +126,7 @@ pub async fn compare(
             };
             match EasyParcel::route_for(&settings, &req) {
                 None if !settings.has_origin() => {
-                    row.problem = Some("no ship-from address in the shipping settings".into())
+                    row.problem = Some("no ship-from address in the shipping settings".into());
                 }
                 None => row.problem = Some("EasyParcel can't price this destination".into()),
                 Some(route) => match easyparcel
@@ -150,6 +155,7 @@ pub async fn compare(
 }
 
 /// A plain-text table of the rows.
+#[must_use]
 pub fn render(rows: &[Row]) -> String {
     let money = |m: &Option<Money>| m.map_or("—".to_owned(), |m| m.to_decimal_string());
     let mut out = String::new();
@@ -172,7 +178,7 @@ pub fn render(rows: &[Row]) -> String {
             out,
             "{:<14} {:>6.1}  {:<28} {:>8}  {:<26} {:>8}  {:>8}  {:>9}",
             r.place,
-            r.weight_g as f64 / 1000.0,
+            super::kilograms(r.weight_g),
             truncate(&flat_name, 28),
             money(&flat),
             truncate(&courier_name, 26),

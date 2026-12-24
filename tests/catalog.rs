@@ -7,7 +7,7 @@ use common::{admin_token, send, send_bytes};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-/// Creates an active product with one SKU priced in MYR (and optionally more), returns (product_id, sku_id).
+/// Creates an active product with one SKU priced in MYR (and optionally more), returns (`product_id`, `sku_id`).
 async fn product(app: &axum::Router, admin: &str, name: &str, myr: i64, stock: i32) -> (String, String) {
     let p = send(
         app,
@@ -567,8 +567,8 @@ fn noisy_png(w: u32, h: u32) -> Vec<u8> {
     let mut seed: u32 = 0x9e37_79b9;
     let img = image::RgbImage::from_fn(w, h, |_, _| {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        let [a, b, c, _] = seed.to_le_bytes();
-        image::Rgb([a, b, c])
+        let [red, green, blue, _] = seed.to_le_bytes();
+        image::Rgb([red, green, blue])
     });
     let mut out = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgb8(img)

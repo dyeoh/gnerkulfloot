@@ -7,11 +7,15 @@ use sqlx::PgPool;
 use super::{ShipmentRequest, ShippingAdapter, ShippingError, ShippingOption};
 use crate::money::Money;
 
+/// The flat-rate adapter, quoting from the zones and rates staff manage
+/// (see [`super::zones`]).
 pub struct FlatRate {
     db: PgPool,
 }
 
 impl FlatRate {
+    /// An adapter reading zones and rates from `db`.
+    #[must_use]
     pub fn new(db: PgPool) -> Self {
         Self { db }
     }
@@ -47,7 +51,7 @@ impl ShippingAdapter for FlatRate {
             req.destination.country,
             req.destination.state,
             req.currency.code(),
-            req.weight_g as i32,
+            i32::try_from(req.weight_g).unwrap_or(i32::MAX),
         )
         .fetch_all(&self.db)
         .await?;
