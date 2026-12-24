@@ -24,24 +24,34 @@ pub enum OrderEmail {
     ReadyForPickup,
 }
 
-static TEMPLATES: LazyLock<Environment<'static>> = LazyLock::new(|| {
+/// Every template, by the name the renderers ask for.
+const SOURCES: [(&str, &str); 7] = [
+    ("order_placed.txt", include_str!("templates/order_placed.txt")),
+    ("order_paid.txt", include_str!("templates/order_paid.txt")),
+    ("order_shipped.txt", include_str!("templates/order_shipped.txt")),
+    ("order_ready.txt", include_str!("templates/order_ready.txt")),
+    ("order.html", include_str!("templates/order.html")),
+    ("verify_email.txt", include_str!("templates/verify_email.txt")),
+    ("verify_email.html", include_str!("templates/verify_email.html")),
+];
+
+// Compiled once. A broken template fails each render (so the email job
+// retries and logs why) rather than panicking a worker; the tests below
+// render every one, so it never ships broken.
+static TEMPLATES: LazyLock<Result<Environment<'static>, minijinja::Error>> = LazyLock::new(|| {
     let mut env = Environment::new();
-    env.add_template("order_placed.txt", include_str!("templates/order_placed.txt"))
-        .expect("order_placed.txt is valid");
-    env.add_template("order_paid.txt", include_str!("templates/order_paid.txt"))
-        .expect("order_paid.txt is valid");
-    env.add_template("order_shipped.txt", include_str!("templates/order_shipped.txt"))
-        .expect("order_shipped.txt is valid");
-    env.add_template("order_ready.txt", include_str!("templates/order_ready.txt"))
-        .expect("order_ready.txt is valid");
-    env.add_template("order.html", include_str!("templates/order.html"))
-        .expect("order.html is valid");
-    env.add_template("verify_email.txt", include_str!("templates/verify_email.txt"))
-        .expect("verify_email.txt is valid");
-    env.add_template("verify_email.html", include_str!("templates/verify_email.html"))
-        .expect("verify_email.html is valid");
-    env
+    for (name, source) in SOURCES {
+        env.add_template(name, source)?;
+    }
+    Ok(env)
 });
+
+fn template(name: &str) -> Result<minijinja::Template<'static, 'static>, minijinja::Error> {
+    match &*TEMPLATES {
+        Ok(env) => env.get_template(name),
+        Err(e) => Err(minijinja::Error::new(e.kind(), e.to_string())),
+    }
+}
 
 /// "24 hours", "90 minutes".
 fn duration_words(minutes: i64) -> String {
@@ -135,8 +145,8 @@ pub fn render_order_email(
     Ok(Email {
         to: order.email.clone(),
         subject: format!("{subject} · {shop}"),
-        text: TEMPLATES.get_template(text_template)?.render(&ctx)?,
-        html: TEMPLATES.get_template("order.html")?.render(&ctx)?,
+        text: template(text_template)?.render(&ctx)?,
+        html: template("order.html")?.render(&ctx)?,
     })
 }
 
@@ -149,8 +159,8 @@ pub fn render_verify_email(to: &str, link: &str, shop: &str, valid_for_hours: i6
     Ok(Email {
         to: to.to_owned(),
         subject: format!("Confirm your email · {shop}"),
-        text: TEMPLATES.get_template("verify_email.txt")?.render(&ctx)?,
-        html: TEMPLATES.get_template("verify_email.html")?.render(&ctx)?,
+        text: template("verify_email.txt")?.render(&ctx)?,
+        html: template("verify_email.html")?.render(&ctx)?,
     })
 }
 

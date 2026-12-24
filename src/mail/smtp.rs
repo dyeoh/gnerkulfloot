@@ -28,8 +28,9 @@ fn mailbox(address: &str) -> Result<Mailbox, MailError> {
 }
 
 impl Smtp {
-    /// # Panics
-    /// If called with a non-SMTP config; [`super::from_config`] never does.
+    /// # Errors
+    /// `Transport` if `cfg` isn't an SMTP config ([`super::from_config`]
+    /// never passes one) or the relay address is unusable.
     pub fn new(cfg: &MailTransportConfig) -> Result<Self, MailError> {
         let MailTransportConfig::Smtp {
             host,
@@ -42,7 +43,7 @@ impl Smtp {
             timeout_secs,
         } = cfg
         else {
-            panic!("Smtp::new needs an smtp config");
+            return Err(MailError::Transport("Smtp::new needs an smtp config".into()));
         };
         let transport_err = |e: lettre::transport::smtp::Error| MailError::Transport(e.to_string());
         // Zero would fail every send before it started.
