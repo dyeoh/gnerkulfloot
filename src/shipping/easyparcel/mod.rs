@@ -76,14 +76,13 @@ impl EasyParcel {
     /// Fails if `token_key` isn't 32 bytes of base64, so a bad key stops the
     /// app at startup instead of when someone tries to ship.
     pub fn new(db: PgPool, cfg: EasyParcelConfig, public_url: Option<&str>) -> anyhow::Result<Self> {
-        let key = STANDARD
+        let cipher = STANDARD
             .decode(cfg.token_key.trim())
             .ok()
-            .filter(|k| k.len() == 32)
+            .and_then(|key| Aes256Gcm::new_from_slice(&key).ok())
             .ok_or_else(|| {
                 anyhow::anyhow!("shipping.easyparcel.token_key must be 32 bytes of base64 (openssl rand -base64 32)")
             })?;
-        let cipher = Aes256Gcm::new_from_slice(&key).expect("32-byte key");
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(20))
             .build()?;
@@ -101,19 +100,22 @@ impl EasyParcel {
             cipher,
             base,
             redirect_uri,
-            cache: Default::default(),
+            cache: quote::Cache::default(),
         })
     }
 
-    fn encrypt(&self, plain: &str) -> Vec<u8> {
+    fn encrypt(&self, plain: &str) -> Result<Vec<u8>, EasyParcelError> {
         let nonce = Nonce::generate();
         let mut out = nonce.to_vec();
-        out.extend(
-            self.cipher
-                .encrypt(&nonce, plain.as_bytes())
-                .expect("AES-GCM encryption"),
-        );
-        out
+        // AES-GCM only refuses plaintexts of many gigabytes; a token never is.
+        // Reported as failing to encode the value for the database, which is
+        // where it was going.
+        let sealed = self
+            .cipher
+            .encrypt(&nonce, plain.as_bytes())
+            .map_err(|_| sqlx::Error::Encode("couldn't encrypt an EasyParcel token".into()))?;
+        out.extend(sealed);
+        Ok(out)
     }
 
     fn decrypt(&self, sealed: &[u8]) -> Result<String, EasyParcelError> {
@@ -173,6 +175,7 @@ impl EasyParcel {
 }
 
 /// Where EasyParcel sends the admin back to; register it in the Developer Hub.
+#[must_use]
 pub fn callback_url(public_url: &str) -> String {
     format!("{}/v1/shipping/easyparcel/callback", public_url.trim_end_matches('/'))
 }
@@ -242,7 +245,7 @@ mod tests {
 
     #[tokio::test]
     async fn sealing_round_trips_and_needs_the_same_key() {
-        let sealed = adapter([7; 32]).encrypt("token");
+        let sealed = adapter([7; 32]).encrypt("token").unwrap();
         assert_eq!(adapter([7; 32]).decrypt(&sealed).unwrap(), "token");
         assert!(matches!(
             adapter([8; 32]).decrypt(&sealed),

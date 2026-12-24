@@ -67,10 +67,24 @@ pub struct Size {
     pub height_mm: i32,
 }
 
+/// Grams as kilograms, for couriers' APIs and reports, which use kg.
+///
+/// ```
+/// assert_eq!(gnerkulfloot::shipping::kilograms(1250), 1.25);
+/// ```
+#[must_use]
+pub fn kilograms(grams: i64) -> f64 {
+    // Exact for any weight under 2^53 g (nine billion tonnes).
+    #[allow(clippy::cast_precision_loss, reason = "parcel weights are far below 2^53 g")]
+    let grams = grams as f64;
+    grams / 1000.0
+}
+
 impl Size {
     /// Nothing measures more than this; anything bigger is a typo.
     pub const MAX_MM: i32 = 3000;
 
+    #[must_use]
     pub const fn new(length_mm: i32, width_mm: i32, height_mm: i32) -> Self {
         Size {
             length_mm,
@@ -94,12 +108,14 @@ impl Size {
         }
     }
 
+    #[must_use]
     pub fn volume_mm3(&self) -> i64 {
         i64::from(self.length_mm) * i64::from(self.width_mm) * i64::from(self.height_mm)
     }
 
     /// What couriers charge a parcel this size as, in grams, if it's heavier
     /// than it actually weighs: L × W × H in cm ÷ 5000, in kg.
+    #[must_use]
     pub fn volumetric_weight_g(&self) -> i64 {
         // cm³ / 5000 kg = mm³ / 5_000_000 kg = mm³ / 5_000 g, rounded up.
         (self.volume_mm3() + 4_999) / 5_000
@@ -143,6 +159,7 @@ pub struct ShippingOption {
 
 impl ShippingOption {
     /// Whether the shopper collects it, so there's nothing to deliver.
+    #[must_use]
     pub fn is_pickup(&self) -> bool {
         self.adapter == "pickup"
     }

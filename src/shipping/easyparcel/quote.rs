@@ -11,7 +11,7 @@
 
 use std::{
     collections::HashMap,
-    sync::Mutex,
+    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -106,6 +106,7 @@ impl Quotation {
     }
 
     /// A name for shoppers: "J&T Express (3 days)".
+    #[must_use]
     pub fn display_name(&self) -> String {
         let service = &self.courier.service_name;
         let name = service.split(" (").next().unwrap_or(service).trim();
@@ -156,6 +157,7 @@ pub struct Measures {
 }
 
 impl Measures {
+    #[must_use]
     pub fn of(parcel: &Parcel) -> Self {
         let cm = |mm: i32| ((mm + 9) / 10).max(1);
         Measures {
@@ -168,7 +170,7 @@ impl Measures {
 
     pub(super) fn json(&self) -> Value {
         json!({
-            "weight": self.weight_g as f64 / 1000.0,
+            "weight": crate::shipping::kilograms(self.weight_g),
             "length": self.length_cm, "width": self.width_cm, "height": self.height_cm,
         })
     }
@@ -192,14 +194,14 @@ pub(super) struct Cache(Mutex<HashMap<CacheKey, (Instant, Vec<Quotation>)>>);
 
 impl Cache {
     fn get(&self, key: &CacheKey) -> Option<Vec<Quotation>> {
-        let map = self.0.lock().expect("quote cache lock");
+        let map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         map.get(key)
             .filter(|(at, _)| at.elapsed() < CACHE_TTL)
             .map(|(_, q)| q.clone())
     }
 
     fn put(&self, key: CacheKey, quotes: Vec<Quotation>) {
-        let mut map = self.0.lock().expect("quote cache lock");
+        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if map.len() > 1000 {
             map.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
         }
@@ -236,16 +238,17 @@ fn cheapest(
     distinct: &[Measures],
     quotes: &[Vec<Quotation>],
 ) -> Result<Vec<(Quotation, usize)>, EasyParcelError> {
-    let of = |p: &Parcel| -> &[Quotation] {
-        let at = distinct
-            .iter()
-            .position(|m| *m == Measures::of(p))
-            .expect("every parcel was priced");
-        &quotes[at]
+    let of = |p: &Parcel| -> Option<&[Quotation]> {
+        let at = distinct.iter().position(|m| *m == Measures::of(p))?;
+        quotes.get(at).map(Vec::as_slice)
     };
     let mut best: Vec<(Quotation, Money, usize)> = Vec::new();
     for (n, plan) in plans.iter().enumerate() {
-        let parcels: Vec<&[Quotation]> = plan.parcels.iter().map(of).collect();
+        // Every parcel of every plan was priced; a plan with one that wasn't
+        // can't be offered, so it's skipped rather than trusted.
+        let Some(parcels) = plan.parcels.iter().map(of).collect::<Option<Vec<&[Quotation]>>>() else {
+            continue;
+        };
         let Some(first) = parcels.first() else { continue };
         for service in first.iter().map(|q| q.courier.service_id.clone()) {
             let Some((q, price)) = plan_price(&service, &parcels)? else {
@@ -333,14 +336,17 @@ impl EasyParcel {
             let shipments: Vec<Value> = asking
                 .iter()
                 .map(|m| {
-                    let mut s = json!({
-                        "sender": {"postcode": route.origin_postcode, "subdivision_code": route.origin_subdivision, "country": "MY"},
-                        "receiver": {"postcode": route.postcode, "subdivision_code": route.subdivision, "country": "MY"},
-                    });
-                    s.as_object_mut()
-                        .expect("an object")
-                        .extend(m.json().as_object().cloned().unwrap_or_default());
-                    s
+                    let mut s = serde_json::Map::new();
+                    s.insert(
+                        "sender".into(),
+                        json!({"postcode": route.origin_postcode, "subdivision_code": route.origin_subdivision, "country": "MY"}),
+                    );
+                    s.insert(
+                        "receiver".into(),
+                        json!({"postcode": route.postcode, "subdivision_code": route.subdivision, "country": "MY"}),
+                    );
+                    s.extend(m.json().as_object().cloned().unwrap_or_default());
+                    Value::Object(s)
                 })
                 .collect();
             let results: Vec<Result> = self
@@ -407,6 +413,7 @@ impl EasyParcel {
 
     /// The route for a shipment, if EasyParcel can price it: MYR, within
     /// Malaysia, a known state, and a ship-from address set.
+    #[must_use]
     pub fn route_for(settings: &ShippingSettings, req: &ShipmentRequest) -> Option<Route> {
         if req.currency != Currency::MYR || req.destination.country != "MY" || !settings.has_origin() {
             return None;

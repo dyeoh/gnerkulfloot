@@ -25,6 +25,7 @@ pub struct Fit {
 }
 
 impl Fit {
+    #[must_use]
     pub fn all_placed(&self, count: usize) -> bool {
         self.placed.len() == count
     }
@@ -47,12 +48,14 @@ fn sorted_desc(s: &Size) -> [u32; 3] {
 ///
 /// Tries the items biggest first, longest first and widest first, and keeps
 /// whichever places the most volume. Same input, same answer.
+#[must_use]
 pub fn pack(items: &[Size], container: &Size) -> Fit {
     pack_trying(items, container, 3)
 }
 
 /// [`pack`] trying biggest first only: about a third of the time when things
 /// don't all fit, for baskets too big to try harder on.
+#[must_use]
 pub fn pack_quick(items: &[Size], container: &Size) -> Fit {
     pack_trying(items, container, 1)
 }
@@ -91,14 +94,15 @@ fn pack_trying(items: &[Size], container: &Size, tries: usize) -> Fit {
 }
 
 /// Whether every one of `items` fits in `container` together.
+#[must_use]
 pub fn fits(items: &[Size], container: &Size) -> bool {
     pack(items, container).all_placed(items.len())
 }
 
 fn pack_in_order(items: &[Size], order: &[usize], container: &Size) -> Fit {
     let bin_dims = dims(container);
-    let [x, y, z] = bin_dims;
-    let bin = Bin::new(0, Vector3::new(x, y, z), u32::MAX, 0);
+    let [length, width, height] = bin_dims;
+    let bin = Bin::new(0, Vector3::new(length, width, height), u32::MAX, 0);
     // The container's axes, longest first.
     let mut axes = [0, 1, 2];
     axes.sort_by_key(|&a| (std::cmp::Reverse(bin_dims[a]), a));
@@ -114,11 +118,11 @@ fn pack_in_order(items: &[Size], order: &[usize], container: &Size) -> Fit {
             for (k, &axis) in axes.iter().enumerate() {
                 turned[axis] = sorted[k];
             }
-            let [l, w, h] = turned;
+            let [length, width, height] = turned;
             // The crate places items by `order`, then lightest first.
             Item::new(
                 i32::try_from(i).unwrap_or(i32::MAX),
-                Vector3::new(l, w, h),
+                Vector3::new(length, width, height),
                 0,
                 u32::try_from(rank).unwrap_or(u32::MAX),
             )

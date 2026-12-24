@@ -12,6 +12,7 @@ pub struct FlatRate {
 }
 
 impl FlatRate {
+    #[must_use]
     pub fn new(db: PgPool) -> Self {
         Self { db }
     }
@@ -47,7 +48,7 @@ impl ShippingAdapter for FlatRate {
             req.destination.country,
             req.destination.state,
             req.currency.code(),
-            req.weight_g as i32,
+            i32::try_from(req.weight_g).unwrap_or(i32::MAX),
         )
         .fetch_all(&self.db)
         .await?;

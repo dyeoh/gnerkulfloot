@@ -27,6 +27,7 @@ pub struct Place {
 }
 
 /// Capital cities and a few large towns, West and East.
+#[must_use]
 pub fn default_places() -> Vec<Place> {
     [
         ("Kuala Lumpur", "50450", "Kuala Lumpur"),
@@ -106,7 +107,7 @@ pub async fn compare(
                 .await
                 .map_err(|e| match e {
                     super::ShippingError::Database(e) => e,
-                    other => sqlx::Error::Protocol(other.to_string()),
+                    other @ super::ShippingError::Provider(_) => sqlx::Error::Protocol(other.to_string()),
                 })?
                 .into_iter()
                 .min_by_key(|o| o.price.amount)
@@ -121,7 +122,7 @@ pub async fn compare(
             };
             match EasyParcel::route_for(&settings, &req) {
                 None if !settings.has_origin() => {
-                    row.problem = Some("no ship-from address in the shipping settings".into())
+                    row.problem = Some("no ship-from address in the shipping settings".into());
                 }
                 None => row.problem = Some("EasyParcel can't price this destination".into()),
                 Some(route) => match easyparcel
@@ -150,6 +151,7 @@ pub async fn compare(
 }
 
 /// A plain-text table of the rows.
+#[must_use]
 pub fn render(rows: &[Row]) -> String {
     let money = |m: &Option<Money>| m.map_or("—".to_owned(), |m| m.to_decimal_string());
     let mut out = String::new();
@@ -172,7 +174,7 @@ pub fn render(rows: &[Row]) -> String {
             out,
             "{:<14} {:>6.1}  {:<28} {:>8}  {:<26} {:>8}  {:>8}  {:>9}",
             r.place,
-            r.weight_g as f64 / 1000.0,
+            super::kilograms(r.weight_g),
             truncate(&flat_name, 28),
             money(&flat),
             truncate(&courier_name, 26),

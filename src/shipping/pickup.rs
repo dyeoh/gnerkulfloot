@@ -16,6 +16,7 @@ pub struct Pickup {
 }
 
 impl Pickup {
+    #[must_use]
     pub fn new(db: PgPool) -> Self {
         Self { db }
     }

@@ -114,6 +114,7 @@ pub struct Parcel {
 impl Parcel {
     /// What a courier charges it as: its weight or its volumetric weight,
     /// whichever is more.
+    #[must_use]
     pub fn chargeable_weight_g(&self) -> i64 {
         i64::from(self.weight_g).max(self.size.volumetric_weight_g())
     }
@@ -285,15 +286,17 @@ fn fill(items: &[&Item], containers: &[Container], pack: Packer) -> Vec<Parcel> 
             parcels.push(own_box(item));
         }
     }
-    while !left.is_empty() {
-        let biggest = (0..left.len())
-            .max_by_key(|&i| (left[i].size().volume_mm3(), std::cmp::Reverse(i)))
-            .expect("left isn't empty");
-        let roomiest = containers
+    while let Some(biggest) = (0..left.len()).max_by_key(|&i| (left[i].size().volume_mm3(), std::cmp::Reverse(i))) {
+        // Only items some container takes were kept in `left`, so this always
+        // finds one; if it ever didn't, own boxes are still a real way to send.
+        let Some(roomiest) = containers
             .iter()
             .rev()
             .find(|c| c.takes(&[left[biggest]], pack).is_some())
-            .expect("only items some container takes are left");
+        else {
+            parcels.extend(left.iter().map(|item| own_box(item)));
+            break;
+        };
         let sizes: Vec<Size> = left.iter().map(|i| i.size()).collect();
         let packed = pack(&sizes, &roomiest.inside);
         // Everything left fits the roomiest, so look for the smallest that
@@ -412,7 +415,7 @@ fn fullest<'c, 'p>(
         } else {
             (c.max_g - i64::from(c.packaging.weight_g)) / item_g
         };
-        let most = usize::try_from(by_weight.min(count as i64)).unwrap_or(0);
+        let most = usize::try_from(by_weight.min(i64::try_from(count).unwrap_or(i64::MAX))).unwrap_or(0);
         let Some((per, extent)) = stacked(item.size(), most, c.inside) else {
             continue;
         };
@@ -493,6 +496,7 @@ fn stacked(item: Size, most: usize, inside: Size) -> Option<(usize, Size)> {
 /// Without boxes, fragile items are sent at their own size: wrap them well.
 /// No flyer or box is filled past `max_parcel_g`, packaging included; a
 /// heavier item is sent in its own box.
+#[must_use]
 pub fn plans(items: &[Item], packagings: &[Packaging], max_parcel_g: i32) -> Vec<Plan> {
     if items.is_empty() {
         return Vec::new();
@@ -501,7 +505,7 @@ pub fn plans(items: &[Item], packagings: &[Packaging], max_parcel_g: i32) -> Vec
     let boxes = containers(packagings, PackagingKind::Box, max_parcel_g);
     let only = |kinds: &[Packing]| -> Vec<&Item> { items.iter().filter(|i| kinds.contains(&i.packing)).collect() };
     let soft = only(&[Packing::Satchel]);
-    let boxed = only(&[Packing::PreBoxed]);
+    let pre_boxed = only(&[Packing::PreBoxed]);
     let fragile = only(&[Packing::RequiresBox]);
     let everything: Vec<&Item> = items.iter().collect();
     let own = |xs: &[&Item]| -> Vec<Parcel> { xs.iter().map(|i| own_box(i)).collect() };
@@ -509,7 +513,7 @@ pub fn plans(items: &[Item], packagings: &[Packaging], max_parcel_g: i32) -> Vec
     // Packed once and shared: plans repeat them.
     let soft_in_flyers = fill_many(&soft, &flyers);
     let fragile_in_boxes = fill_many(&fragile, &boxes);
-    let mut candidates = vec![[soft_in_flyers.clone(), own(&boxed), fragile_in_boxes.clone()].concat()];
+    let mut candidates = vec![[soft_in_flyers.clone(), own(&pre_boxed), fragile_in_boxes.clone()].concat()];
     let big = items.len() > MAX_PACKED_UNITS;
     // A big order is checked by staff anyway, so it gets the two plain
     // ways only: as they come, and everything in boxes.
@@ -547,6 +551,7 @@ pub fn plans(items: &[Item], packagings: &[Packaging], max_parcel_g: i32) -> Vec
 
 /// The plan most likely cheapest when there are no prices to compare: the
 /// least chargeable weight, then the fewest parcels.
+#[must_use]
 pub fn best_guess(plans: &[Plan]) -> Option<&Plan> {
     plans.iter().min_by_key(|p| (p.chargeable_weight_g(), p.parcels.len()))
 }
@@ -810,7 +815,7 @@ mod tests {
         let packings = [Packing::Satchel, Packing::PreBoxed, Packing::RequiresBox];
         (0..n)
             .map(|i| {
-                let k = i as i32;
+                let k = i32::try_from(i).unwrap();
                 Item {
                     sku_id: Uuid::from_u128(1000 + i as u128),
                     name: format!("thing {i}"),
@@ -847,7 +852,7 @@ mod tests {
             let took = (0..3)
                 .map(|_| {
                     let started = std::time::Instant::now();
-                    super::plans(&items, &shop, DEFAULT_MAX_PARCEL_G);
+                    std::hint::black_box(super::plans(&items, &shop, DEFAULT_MAX_PARCEL_G));
                     started.elapsed()
                 })
                 .min()
@@ -886,7 +891,7 @@ mod tests {
 
     fn item() -> impl Strategy<Value = Item> {
         (0..6u128, packing(), 10..450i32, 10..450i32, 5..250i32, 0..3000i32).prop_map(|(n, packing, l, w, h, g)| Item {
-            sku_id: Uuid::from_u128(n * 1_000_000 + (l * 1000 + w) as u128),
+            sku_id: Uuid::from_u128(n * 1_000_000 + u128::try_from(l * 1000 + w).unwrap()),
             name: format!("item {n}"),
             packing,
             size: Some(Size::new(l, w, h)),

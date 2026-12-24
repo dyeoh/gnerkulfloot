@@ -114,6 +114,13 @@ fn packed_extent(sizes: &[Size]) -> Option<Size> {
     let longest = sorted.iter().map(|s| s.length_mm).max()?;
     let mut shapes = vec![row];
     for room in [1.3, 2.0] {
+        // A cube with `room` times the volume. Volumes are under 2^35 mm³
+        // (3 m a side), exact as f64, and the side fits an i32 easily.
+        #[allow(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            reason = "volumes and sides are far inside both types' exact ranges"
+        )]
         let side = ((volume as f64 * room).cbrt().ceil() as i32).max(longest);
         shapes.push(Size::new(side, side, side));
     }
@@ -136,10 +143,15 @@ fn boxed(basket: &Basket) -> Option<Vec<&Item>> {
 
 /// Picks `count` box sizes for `baskets`, each padded by `padding_mm` on
 /// every measurement. The same baskets give the same sizes.
+#[must_use]
 pub fn suggest(baskets: &[Basket], count: usize, padding_mm: i32) -> Suggestion {
     choose(baskets, count, padding_mm, EXHAUSTIVE_LIMIT)
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one search; its closures share the cost tables built at the top"
+)]
 fn choose(baskets: &[Basket], count: usize, padding_mm: i32, exhaustive_limit: u64) -> Suggestion {
     let mut unmeasured = 0;
     // (weight, items, tightest box, packed extent)
@@ -211,18 +223,17 @@ fn choose(baskets: &[Basket], count: usize, padding_mm: i32, exhaustive_limit: u
         .collect();
     // Each choice is one more way to send a basket, never one less, so more
     // sizes never cost more.
-    let sent = |set: &[usize]| -> Vec<Sent> {
+    let sendings = |set: &[usize]| -> Vec<Sent> {
         (0..prepared.len())
             .map(|b| {
                 let mut split = 0;
                 let mut unboxed = false;
                 for (i, (own_cost, fragile)) in own[b].iter().enumerate() {
-                    match set.iter().filter_map(|&c| alone[c][b][i]).min() {
-                        Some(cost) => split += cost,
-                        None => {
-                            split += own_cost;
-                            unboxed |= fragile;
-                        }
+                    if let Some(cost) = set.iter().filter_map(|&c| alone[c][b][i]).min() {
+                        split += cost;
+                    } else {
+                        split += own_cost;
+                        unboxed |= fragile;
                     }
                 }
                 set.iter()
@@ -234,7 +245,7 @@ fn choose(baskets: &[Basket], count: usize, padding_mm: i32, exhaustive_limit: u
             .collect()
     };
     let total = |set: &[usize]| -> i64 {
-        sent(set)
+        sendings(set)
             .iter()
             .zip(&prepared)
             .map(|(s, (w, ..))| i64::from(*w) * s.cost())
@@ -268,7 +279,7 @@ fn choose(baskets: &[Basket], count: usize, padding_mm: i32, exhaustive_limit: u
 
     let mut used = vec![0u32; candidates.len()];
     let (mut split, mut unboxed) = (0, 0);
-    for (s, (w, ..)) in sent(&set).into_iter().zip(&prepared) {
+    for (s, (w, ..)) in sendings(&set).into_iter().zip(&prepared) {
         match s {
             Sent::Whole(_, c) => used[c] += w,
             Sent::Split(_, fragile) => {
@@ -373,22 +384,29 @@ pub async fn samples(conn: &mut PgConnection) -> Result<Vec<Basket>, sqlx::Error
     )
     .fetch_all(&mut *conn)
     .await?;
+    // Lines come grouped by order; each order's become one basket.
+    let past = |items| Basket {
+        items,
+        weight: PAST_ORDER_WEIGHT,
+    };
     let mut order: Option<Uuid> = None;
+    let mut current: Vec<Item> = Vec::new();
     for l in lines {
         if order != Some(l.order_id) {
+            if order.is_some() {
+                baskets.push(past(std::mem::take(&mut current)));
+            }
             order = Some(l.order_id);
-            baskets.push(Basket {
-                items: Vec::new(),
-                weight: PAST_ORDER_WEIGHT,
-            });
         }
         let Some(item) = items.iter().find(|i| i.sku_id == l.sku_id) else {
             continue;
         };
-        let basket = baskets.last_mut().expect("just pushed");
         for _ in 0..l.quantity.max(0) {
-            basket.items.push(item.clone());
+            current.push(item.clone());
         }
+    }
+    if order.is_some() {
+        baskets.push(past(current));
     }
     // Too big to pack quickly, as at checkout.
     baskets.retain(|b| !b.items.is_empty() && b.items.len() <= packing::MAX_PACKED_UNITS);
@@ -396,6 +414,7 @@ pub async fn samples(conn: &mut PgConnection) -> Result<Vec<Basket>, sqlx::Error
 }
 
 /// A plain-text report of a suggestion.
+#[must_use]
 pub fn render(s: &Suggestion) -> String {
     let cm = |mm: i32| format!("{:.1}", f64::from(mm) / 10.0);
     let mut out = String::new();
@@ -419,7 +438,7 @@ pub fn render(s: &Suggestion) -> String {
         let _ = writeln!(
             out,
             "\nSending every basket once costs about {:.1} kg, as couriers charge (each parcel's fee counted as {} kg).",
-            s.cost_g as f64 / 1000.0,
+            super::kilograms(s.cost_g),
             PARCEL_FEE_G / 1000
         );
     }

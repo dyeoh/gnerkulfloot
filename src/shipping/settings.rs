@@ -49,6 +49,7 @@ pub struct PickupPoint {
 
 impl PickupPoint {
     /// Whether there's enough address for shoppers to find it.
+    #[must_use]
     pub fn is_complete(&self) -> bool {
         [&self.name, &self.address_1, &self.city, &self.postcode, &self.country]
             .iter()
@@ -56,6 +57,7 @@ impl PickupPoint {
     }
 
     /// One line for shoppers: "1 Jalan Padungan, 93000 Kuching · Mon–Sat 10am–6pm".
+    #[must_use]
     pub fn details(&self) -> String {
         let town = format!("{} {}", self.postcode.trim(), self.city.trim());
         let place = [self.address_1.trim(), self.address_2.trim(), town.trim()]
@@ -70,6 +72,7 @@ impl PickupPoint {
     }
 
     /// Its address as a destination, for tax on pickup orders.
+    #[must_use]
     pub fn destination(&self) -> crate::shipping::Destination {
         crate::shipping::Destination {
             country: self.country.clone(),
@@ -94,6 +97,7 @@ pub enum ShippingMethod {
 
 impl ShippingMethod {
     /// The id of the adapter behind it, as in option ids (`flat_rate:…`).
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             ShippingMethod::FlatRate => "flat_rate",
@@ -194,11 +198,13 @@ fn default_wrap_allowance_mm() -> i32 {
 
 impl ShippingSettings {
     /// Whether there's a ship-from address couriers can price from.
+    #[must_use]
     pub fn has_origin(&self) -> bool {
         !self.origin.postcode.is_empty() && !self.origin.subdivision.is_empty()
     }
 
     /// Whether checkout offers `method`.
+    #[must_use]
     pub fn offers(&self, method: ShippingMethod) -> bool {
         self.methods.contains(&method)
     }
@@ -233,7 +239,7 @@ impl ShippingSettings {
         if o.country != "MY" {
             return bad("origin.country must be MY: EasyParcel ships from Malaysia");
         }
-        if !o.postcode.is_empty() && !(o.postcode.len() == 5 && o.postcode.chars().all(|c| c.is_ascii_digit())) {
+        if !o.postcode.is_empty() && (o.postcode.len() != 5 || !o.postcode.chars().all(|c| c.is_ascii_digit())) {
             return bad("origin.postcode must be 5 digits");
         }
         if !o.subdivision.is_empty() && !subdivisions::is_malaysian(&o.subdivision) {

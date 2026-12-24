@@ -12,7 +12,7 @@
 use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use time::{Date, Duration, OffsetDateTime, UtcOffset, format_description::well_known::Iso8601};
+use time::{Date, Duration, OffsetDateTime, format_description::well_known::Iso8601, macros::offset};
 use uuid::Uuid;
 
 use super::{
@@ -202,8 +202,7 @@ fn origin_complete(o: &Origin) -> bool {
 
 /// Tomorrow in Malaysia (UTC+8).
 fn tomorrow() -> Date {
-    let myt = UtcOffset::from_hms(8, 0, 0).expect("valid offset");
-    (OffsetDateTime::now_utc().to_offset(myt) + Duration::days(1)).date()
+    (OffsetDateTime::now_utc().to_offset(offset!(+8)) + Duration::days(1)).date()
 }
 
 /// The order's parcels with no booking under way or made.
@@ -296,6 +295,10 @@ impl EasyParcel {
     /// until the sweep learns from EasyParcel whether they went through. When
     /// EasyParcel refuses some parcels and books the rest, the booked ones are
     /// kept and the refusal returned: booking again books the others.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "rows written before EasyParcel is called and settled after; kept together so that order is plain"
+    )]
     pub async fn book(
         &self,
         order_id: Uuid,
@@ -527,6 +530,12 @@ impl EasyParcel {
     /// won't cancel one (already collected, or past its 7-day window). The
     /// ones it did cancel stay cancelled.
     pub async fn cancel(&self, order_id: Uuid) -> Result<(), BookingError> {
+        #[derive(Deserialize)]
+        struct Cancelled {
+            status: String,
+            message: Option<String>,
+            shipment_number: Option<String>,
+        }
         let rows = sqlx::query!(
             r#"SELECT id, shipment_number AS "shipment_number!" FROM shipments
                WHERE order_id = $1 AND status = 'booked' AND shipment_number IS NOT NULL"#,
@@ -536,12 +545,6 @@ impl EasyParcel {
         .await?;
         if rows.is_empty() {
             return Err(BookingError::NoShipment);
-        }
-        #[derive(Deserialize)]
-        struct Cancelled {
-            status: String,
-            message: Option<String>,
-            shipment_number: Option<String>,
         }
         let list: Vec<Value> = rows
             .iter()
@@ -621,7 +624,7 @@ fn submit_body(
     date: Date,
     parcels: &[(Uuid, Parcel)],
 ) -> Value {
-    let kg = |g: i64| g as f64 / 1000.0;
+    let kg = crate::shipping::kilograms;
     let o = &settings.origin;
     let a = &order.shipping_address;
     let (sender_cc, sender_phone) = phone(&o.phone);
@@ -676,10 +679,9 @@ fn submit_body(
                 // No paid extras: the shop sends its own tracking emails.
                 "feature": {},
             });
-            shipment
-                .as_object_mut()
-                .expect("an object")
-                .extend(m.json().as_object().cloned().unwrap_or_default());
+            if let Value::Object(fields) = &mut shipment {
+                fields.extend(m.json().as_object().cloned().unwrap_or_default());
+            }
             shipment
         })
         .collect();

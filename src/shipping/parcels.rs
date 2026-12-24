@@ -51,7 +51,7 @@ pub async fn save(conn: &mut PgConnection, order_id: Uuid, parcels: &[Parcel]) -
             p.size.width_mm,
             p.size.height_mm,
             p.weight_g,
-            serde_json::to_value(&p.contents).expect("parcel contents serialize"),
+            crate::db::json(&p.contents)?,
         )
         .execute(&mut *conn)
         .await?;
@@ -306,8 +306,7 @@ pub async fn add(
         return Err(invalid("Idempotency-Key must be 1–255 ASCII characters").into());
     }
     // The order is part of the request: a key can't be replayed onto another.
-    let request_hash =
-        Sha256::digest(serde_json::to_vec(&(order_id, &new)).expect("parcel request serializes")).to_vec();
+    let request_hash = Sha256::digest(crate::db::json_bytes(&(order_id, &new))?).to_vec();
 
     let mut tx = db.begin().await?;
     // Before the order's status is checked: a retry whose first try worked
@@ -366,7 +365,7 @@ pub async fn add(
         parcel.size.width_mm,
         parcel.size.height_mm,
         parcel.weight_g,
-        serde_json::to_value(&parcel.contents).expect("parcel contents serialize"),
+        crate::db::json(&parcel.contents)?,
     )
     .execute(&mut *tx)
     .await
@@ -414,7 +413,7 @@ pub async fn update(db: &PgPool, order_id: Uuid, parcel_id: Uuid, patch: ParcelP
         p.size.width_mm,
         p.size.height_mm,
         p.weight_g,
-        serde_json::to_value(&p.contents).expect("parcel contents serialize"),
+        crate::db::json(&p.contents)?,
     )
     .execute(&mut *tx)
     .await

@@ -138,6 +138,7 @@ impl EasyParcel {
             .clone()
             .ok_or_else(|| EasyParcelError::Unavailable("no refresh_token in EasyParcel's answer".into()))?;
         let now = OffsetDateTime::now_utc();
+        let (sealed_access, sealed_refresh) = (self.encrypt(&tokens.access_token)?, self.encrypt(&refresh)?);
         sqlx::query!(
             "INSERT INTO easyparcel_account (access_token, access_expires_at, refresh_token, refresh_expires_at, connected_by)
              VALUES ($1, $2, $3, $4, $5)
@@ -145,9 +146,9 @@ impl EasyParcel {
                access_token = EXCLUDED.access_token, access_expires_at = EXCLUDED.access_expires_at,
                refresh_token = EXCLUDED.refresh_token, refresh_expires_at = EXCLUDED.refresh_expires_at,
                connected_by = EXCLUDED.connected_by, connected_at = now(), refreshed_at = NULL",
-            self.encrypt(&tokens.access_token),
+            sealed_access,
             now + Duration::seconds(tokens.expires_in),
-            self.encrypt(&refresh),
+            sealed_refresh,
             tokens.refresh_token_expires_in.map(|s| now + Duration::seconds(s)),
             user_id,
         )
@@ -229,13 +230,15 @@ impl EasyParcel {
                 other => other?,
             };
             let now = OffsetDateTime::now_utc();
+            let sealed_access = self.encrypt(&tokens.access_token)?;
+            let sealed_refresh = tokens.refresh_token.as_deref().map(|t| self.encrypt(t)).transpose()?;
             sqlx::query!(
                 "UPDATE easyparcel_account SET access_token = $1, access_expires_at = $2,
                    refresh_token = COALESCE($3, refresh_token),
                    refresh_expires_at = COALESCE($4, refresh_expires_at), refreshed_at = now()",
-                self.encrypt(&tokens.access_token),
+                sealed_access,
                 now + Duration::seconds(tokens.expires_in),
-                tokens.refresh_token.as_deref().map(|t| self.encrypt(t)),
+                sealed_refresh,
                 tokens.refresh_token_expires_in.map(|s| now + Duration::seconds(s)),
             )
             .execute(&mut *conn)
