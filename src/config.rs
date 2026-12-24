@@ -18,29 +18,44 @@ use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
 
 /// Root configuration for one gnerkulfloot instance.
+///
+/// Build one with [`Config::load`]. Every section but `[database]` may be left
+/// out, and then takes its defaults; `database.url` has no default.
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Config {
+    /// `[server]`: listening address, limits, CORS and proxies.
     #[serde(default)]
     pub server: ServerConfig,
+    /// `[database]`: required, for `database.url`.
     pub database: DatabaseConfig,
+    /// `[shop]`: the shop's name and default currency.
     #[serde(default)]
     pub shop: ShopConfig,
+    /// `[auth]`: passwords, sessions, customer accounts and "Sign in with …".
     #[serde(default)]
     pub auth: AuthConfig,
+    /// `[setup]`: first-time setup.
     #[serde(default)]
     pub setup: SetupConfig,
+    /// `[rate_limit]`: request budgets per client.
     #[serde(default)]
     pub rate_limit: RateLimitConfig,
+    /// `[storage]`: where product images go. Local disk unless set.
     #[serde(default)]
     pub storage: StorageConfig,
+    /// `[checkout]`: order limits and how long unpaid orders hold stock.
     #[serde(default)]
     pub checkout: CheckoutConfig,
+    /// `[tax]`: the fallback when no tax rule matches.
     #[serde(default)]
     pub tax: TaxConfig,
+    /// `[shipping]`: carrier integrations the admin can switch on.
     #[serde(default)]
     pub shipping: ShippingConfig,
+    /// `[payments]`: the online payment adapter, if any.
     #[serde(default)]
     pub payments: PaymentsConfig,
+    /// `[mail]`: how emails are sent.
     #[serde(default)]
     pub mail: MailConfig,
 }
@@ -49,7 +64,9 @@ pub struct Config {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ServerConfig {
+    /// Address and port to listen on. Default `0.0.0.0:8080`.
     pub bind: SocketAddr,
+    /// `text` (default) or `json`. See [`LogFormat`].
     pub log_format: LogFormat,
     /// Requests running longer than this are cut off with 408.
     pub request_timeout_secs: u64,
@@ -90,6 +107,7 @@ impl Default for ServerConfig {
     }
 }
 
+/// How log lines are written (`server.log_format`).
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum LogFormat {
@@ -102,7 +120,11 @@ pub enum LogFormat {
 /// Postgres connection settings. Deliberately not `Debug`: the URL holds a password.
 #[derive(Clone, Deserialize, Serialize)]
 pub struct DatabaseConfig {
+    /// `postgres://user:password@host:5432/dbname`. Required; usually set
+    /// as `GNK__DATABASE__URL` so the password stays out of the file.
     pub url: String,
+    /// Most connections this instance opens at once. Default 20. Multiply by
+    /// the number of instances to stay under Postgres's `max_connections`.
     #[serde(default = "default_max_connections")]
     pub max_connections: u32,
 }
@@ -115,8 +137,10 @@ fn default_max_connections() -> u32 {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ShopConfig {
+    /// Shown in email subjects and bodies. Default `"gnerkulfloot"`.
     pub name: String,
     /// Currency used when a request doesn't ask for one. Any ISO 4217 code.
+    /// Default `USD`.
     pub default_currency: Currency,
 }
 
@@ -134,10 +158,15 @@ impl Default for ShopConfig {
 #[serde(default)]
 pub struct AuthConfig {
     /// How long a login stays valid.
+    /// Default 720 (30 days).
     pub session_ttl_hours: i64,
+    /// Fewest characters a new password may have. Default 10. Length is the
+    /// only rule; there are no composition rules.
     pub min_password_length: usize,
     /// Consecutive wrong passwords before an account is locked for a while.
+    /// Default 5.
     pub max_failed_logins: i32,
+    /// How long a locked account stays locked. Default 15.
     pub lockout_minutes: i64,
     /// Let shoppers register and log in. Off means guest checkout only; staff
     /// and admin logins work either way.
@@ -181,18 +210,26 @@ pub enum SignInConfig {
     Github(GithubConfig),
 }
 
+/// `adapter = "oidc"` under `[auth.sign_in_with.<id>]`: any OpenID Connect
+/// provider. Register `<public_url>/v1/auth/sign-in/<id>/callback` as the
+/// redirect URI with the provider.
 #[derive(Clone, Deserialize, Serialize)]
 pub struct OidcConfig {
     /// Shown on the button, e.g. "Google".
     pub name: String,
     /// e.g. `https://accounts.google.com`. Endpoints and keys are discovered from it.
     pub issuer: String,
+    /// The client (application) id the provider issued.
     pub client_id: String,
+    /// The client secret the provider issued. Keep it in an env var.
     pub client_secret: String,
 }
 
+/// `adapter = "apple"` under `[auth.sign_in_with.<id>]`. The client secret
+/// is signed with `private_key` for each sign-in, so there's none to copy.
 #[derive(Clone, Deserialize, Serialize)]
 pub struct AppleConfig {
+    /// Shown on the button. Default `"Apple"`.
     #[serde(default = "default_apple_name")]
     pub name: String,
     /// The Services ID (e.g. `com.example.shop.web`), not the App ID.
@@ -212,15 +249,21 @@ fn default_apple_name() -> String {
     "Apple".into()
 }
 
+/// `adapter = "github"` under `[auth.sign_in_with.<id>]`: a GitHub OAuth app,
+/// with `<public_url>/v1/auth/sign-in/<id>/callback` as its callback URL.
 #[derive(Clone, Deserialize, Serialize)]
 pub struct GithubConfig {
+    /// Shown on the button. Default `"GitHub"`.
     #[serde(default = "default_github_name")]
     pub name: String,
+    /// The OAuth app's client id.
     pub client_id: String,
+    /// The OAuth app's client secret. Keep it in an env var.
     pub client_secret: String,
     /// Override GitHub's addresses; only for tests.
     #[serde(default)]
     pub web_base: Option<String>,
+    /// Overrides GitHub's API address; only for tests.
     #[serde(default)]
     pub api_base: Option<String>,
 }
@@ -243,6 +286,7 @@ pub struct SetupConfig {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct RateLimitConfig {
+    /// Default true. Off only behind something else that limits requests.
     pub enabled: bool,
     /// Every request.
     pub global: Quota,
@@ -280,9 +324,12 @@ impl Default for RateLimitConfig {
     }
 }
 
+/// One rate-limit tier: `{ per_minute = 10, burst = 5 }`.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Quota {
+    /// Sustained rate: requests a client earns back per minute.
     pub per_minute: u32,
+    /// Requests a fresh client may make at once before the rate applies.
     pub burst: u32,
 }
 
@@ -293,6 +340,8 @@ pub enum StorageConfig {
     /// A directory on this server, served by the app at `/media`. Fine for one
     /// instance; with several, use `s3` so every instance sees every image.
     Local {
+        /// Directory the images are written to. Default `media`, relative to
+        /// the working directory. Must be writable, and kept across restarts.
         #[serde(default = "default_media_path")]
         path: PathBuf,
         /// Where browsers fetch files from. Make it absolute (`https://api.example.com/media`)
@@ -302,13 +351,16 @@ pub enum StorageConfig {
     },
     /// Any S3-compatible bucket: AWS S3, Cloudflare R2, DigitalOcean Spaces, MinIO.
     S3 {
+        /// The bucket's name.
         bucket: String,
         /// `auto` for R2; the datacenter (e.g. `sgp1`) for DO Spaces.
         region: String,
         /// Leave unset for AWS. R2: `https://<account>.r2.cloudflarestorage.com`.
         /// Spaces: `https://<region>.digitaloceanspaces.com`.
         endpoint: Option<String>,
+        /// Access key with read and write rights on the bucket.
         access_key_id: String,
+        /// The access key's secret. Keep it in an env var.
         secret_access_key: String,
         /// Public URL of the bucket or its CDN; image URLs are built from it.
         public_base_url: String,
@@ -343,7 +395,10 @@ pub struct CheckoutConfig {
     /// default because payments are confirmed by hand until an automatic payment
     /// adapter is set up; lower it (e.g. to 30) once confirmation is automatic.
     pub payment_window_minutes: i64,
+    /// Most different items (SKUs) in one basket. Default 100.
     pub max_lines: usize,
+    /// Most of one item in one basket, after repeated lines are added
+    /// together. Default 999. A SKU's own `max_per_order` may be lower.
     pub max_quantity: i32,
     /// How many orders awaiting payment one client (an IP address, or an IPv6
     /// /64) may hold at once, so nobody can tie up stock with orders they never
@@ -373,6 +428,8 @@ pub struct TaxConfig {
     pub default_rate_bp: i32,
     /// Label shown on orders, e.g. "SST" or "GST".
     pub default_name: String,
+    /// How tax is rounded to the currency's minor unit: `half_up` (default)
+    /// or `half_even`.
     pub rounding: crate::money::Rounding,
 }
 
@@ -405,7 +462,9 @@ pub struct ShippingConfig {
 /// (sandbox or live) it acts for is chosen when an admin connects it.
 #[derive(Clone, Deserialize, Serialize)]
 pub struct EasyParcelConfig {
+    /// The app's client id from EasyParcel's Developer Hub.
     pub client_id: String,
+    /// The app's client secret. Keep it in an env var.
     pub client_secret: String,
     /// 32 random bytes, base64: encrypts the EasyParcel tokens kept in the
     /// database, so a database leak alone doesn't hand out wallet access.
@@ -436,6 +495,7 @@ pub enum PaymentsConfig {
     Hitpay(HitpayConfig),
 }
 
+/// `[payments] adapter = "hitpay"`: HitPay's keys and options.
 #[derive(Clone, Deserialize, Serialize)]
 pub struct HitpayConfig {
     /// From the HitPay dashboard: Settings → API Keys.
@@ -473,20 +533,28 @@ pub struct MailConfig {
 pub enum MailTransportConfig {
     /// Writes emails to the log instead of sending them. For development.
     Log {
+        /// The sender written in the log. Default `"Shop <shop@localhost>"`.
         #[serde(default = "default_from")]
         from: String,
     },
     /// Any SMTP server: Google Workspace, Amazon SES, Mailgun, Brevo, your own…
     Smtp {
+        /// The SMTP server's hostname, e.g. `smtp.gmail.com`.
         host: String,
+        /// Default 587. Use 465 with `security = "tls"`.
         #[serde(default = "default_smtp_port")]
         port: u16,
+        /// Login name. Without both `username` and `password`, mail is sent
+        /// without logging in.
         username: Option<String>,
+        /// Login password. Keep it in an env var.
         password: Option<String>,
+        /// `starttls` (default), `tls` or `none`. See [`SmtpSecurity`].
         #[serde(default)]
         security: SmtpSecurity,
         /// e.g. `"Kuih Shop <orders@example.com>"`.
         from: String,
+        /// Where replies go, if not to `from`.
         reply_to: Option<String>,
         /// How long one email may take to send, connecting included, before
         /// it counts as failed and is retried.
@@ -495,6 +563,7 @@ pub enum MailTransportConfig {
     },
 }
 
+/// How the SMTP connection is encrypted (`security`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SmtpSecurity {
