@@ -18,7 +18,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::{
-    config::Quota,
+    config::{Quota, RateLimitConfig},
     ratelimit::{self, Limit},
     state::AppState,
     storage,
@@ -43,7 +43,7 @@ mod sign_in;
 /// Rate limits are already applied per tier; [`crate::app::router`] adds the
 /// middleware that applies to everything.
 pub fn routes(state: &AppState) -> Router<AppState> {
-    let (mut router, spec) = api_routes(state).split_for_parts();
+    let (mut router, spec) = api_routes(Some(state)).split_for_parts();
     if let Some(root) = state.storage.local_root() {
         router = router.nest_service("/media", media(root));
     }
@@ -57,19 +57,35 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(Scalar::with_url("/docs", spec))
 }
 
-fn api_routes(state: &AppState) -> OpenApiRouter<AppState> {
-    let rl = &state.config.rate_limit;
+/// The OpenAPI document for every API route, exactly as `/openapi.json`
+/// serves it. It's built from the route registrations alone, so it needs no
+/// config, database or network: `gnerkulfloot openapi` prints it, and the
+/// snapshot in `api/openapi.json` is made from it.
+///
+/// ```
+/// let spec = gnerkulfloot::http::openapi();
+/// assert!(spec.paths.paths.contains_key("/v1/products"));
+/// ```
+#[must_use]
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    api_routes(None).split_for_parts().1
+}
+
+/// The API's routes, with each rate-limit tier applied when `state` is
+/// given. Without it (for [`openapi`]) no limits are applied: they don't
+/// appear in the spec.
+fn api_routes(state: Option<&AppState>) -> OpenApiRouter<AppState> {
     // Endpoints that take passwords or the setup token get a much tighter budget.
     let credentials = OpenApiRouter::new()
         .merge(auth::credential_routes())
         .merge(setup::credential_routes())
         .merge(sign_in::credential_routes())
         .merge(easyparcel::credential_routes());
-    let credentials = with_limit(credentials, state, "auth", rl.auth);
+    let credentials = with_limit(credentials, state, "auth", |rl| rl.auth);
     // Placing an order holds stock, so it gets its own budget.
-    let ordering = with_limit(checkout::order_routes(), state, "orders", rl.orders);
+    let ordering = with_limit(checkout::order_routes(), state, "orders", |rl| rl.orders);
     // Quoting packs the basket, which is CPU work.
-    let quoting = with_limit(checkout::quote_routes(), state, "quotes", rl.quotes);
+    let quoting = with_limit(checkout::quote_routes(), state, "quotes", |rl| rl.quotes);
 
     let v1 = OpenApiRouter::new()
         .merge(auth::routes())
@@ -85,7 +101,7 @@ fn api_routes(state: &AppState) -> OpenApiRouter<AppState> {
         .merge(sign_in::routes())
         .merge(easyparcel::routes())
         .merge(credentials);
-    let v1 = with_limit(v1, state, "global", rl.global);
+    let v1 = with_limit(v1, state, "global", |rl| rl.global);
 
     // Provider webhooks sit outside every rate limit; see http/payments.rs.
     let v1 = v1.merge(payments::routes());
@@ -104,20 +120,22 @@ fn media(root: &std::path::Path) -> SetResponseHeader<ServeDir, HeaderValue> {
     )
 }
 
-/// Applies a rate-limit tier to every route in `router` (no-op when rate limiting is disabled).
+/// Applies a rate-limit tier to every route in `router`, with the quota
+/// `quota` picks from the config (no-op when rate limiting is disabled, or
+/// when there's no state because only the spec is wanted).
 fn with_limit(
     router: OpenApiRouter<AppState>,
-    state: &AppState,
+    state: Option<&AppState>,
     tier: &'static str,
-    quota: Quota,
+    quota: fn(&RateLimitConfig) -> Quota,
 ) -> OpenApiRouter<AppState> {
-    if !state.config.rate_limit.enabled {
+    let Some(state) = state.filter(|s| s.config.rate_limit.enabled) else {
         return router;
-    }
+    };
     let limit = Limit {
         limiter: state.limiter.clone(),
         tier,
-        quota,
+        quota: quota(&state.config.rate_limit),
         trusted_proxies: state.config.server.trusted_proxies.clone().into(),
     };
     router.route_layer(middleware::from_fn_with_state(limit, ratelimit::enforce))

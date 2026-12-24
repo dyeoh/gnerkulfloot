@@ -1,9 +1,10 @@
 //! The `[mail]` section: how each kind of email is sent, picked with `adapter`.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Outgoing email.
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, JsonSchema, Serialize)]
 #[serde(default)]
 pub struct MailConfig {
     /// Order and account emails. (Marketing gets its own transport later, so
@@ -12,7 +13,7 @@ pub struct MailConfig {
 }
 
 /// How one kind of email is sent, picked with `adapter`. Not `Debug`: holds a password.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "adapter", rename_all = "snake_case")]
 pub enum MailTransportConfig {
     /// Writes emails to the log instead of sending them. For development.
@@ -48,7 +49,7 @@ pub enum MailTransportConfig {
 }
 
 /// How the SMTP connection is encrypted (`security`).
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SmtpSecurity {
     /// Plain connection upgraded to TLS (port 587). What most providers expect.

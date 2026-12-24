@@ -1,6 +1,10 @@
 //! The gnerkulfloot binary: API server, migration runner and admin CLI in one.
 
-use std::{io::BufRead, net::SocketAddr, path::PathBuf};
+use std::{
+    io::{BufRead, Write},
+    net::SocketAddr,
+    path::PathBuf,
+};
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
@@ -8,7 +12,7 @@ use gnerkulfloot::{
     app,
     auth::{Role, password, setup, users},
     config::{Config, LogFormat},
-    db,
+    db, http,
     shipping::{compare, suggest},
     state::AppState,
     worker,
@@ -45,6 +49,9 @@ enum Command {
     /// Shipping tools.
     #[command(subcommand)]
     Shipping(ShippingCommand),
+    /// Print the OpenAPI document (JSON) the server serves at /openapi.json.
+    /// Needs no config, database or network.
+    Openapi,
 }
 
 #[derive(Subcommand)]
@@ -96,6 +103,11 @@ enum AccountRole {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    let command = cli.command.unwrap_or(Command::Serve { no_worker: false });
+    // Describes the code, not a deployment: answered before any config is read.
+    if matches!(command, Command::Openapi) {
+        return print_openapi();
+    }
     let config = Config::load(&cli.config).context("loading config")?;
     init_tracing(config.server.log_format);
     if config.shipping.adapters.is_some() {
@@ -104,8 +116,9 @@ async fn main() -> anyhow::Result<()> {
         );
     }
 
-    match cli.command.unwrap_or(Command::Serve { no_worker: false }) {
+    match command {
         Command::Serve { no_worker } => serve(config, !no_worker).await,
+        Command::Openapi => print_openapi(),
         Command::Worker => {
             let pool = ready_pool(&config).await?;
             let state = AppState::new(pool, config).context("setting up adapters")?;
@@ -124,8 +137,8 @@ async fn main() -> anyhow::Result<()> {
         Command::SetupToken => {
             let pool = ready_pool(&config).await?;
             match setup::token(&pool, &config.setup).await? {
-                Some(token) => output(&format!("{token}\n")),
-                None => output("setup already completed; create more accounts with `gnerkulfloot admin create`\n"),
+                Some(token) => output(&format!("{token}\n"))?,
+                None => output("setup already completed; create more accounts with `gnerkulfloot admin create`\n")?,
             }
             Ok(())
         }
@@ -160,7 +173,7 @@ async fn main() -> anyhow::Result<()> {
                     .collect::<anyhow::Result<_>>()?
             };
             let rows = compare::compare(&state.db, easyparcel, &places, &weights).await?;
-            output(&compare::render(&rows));
+            output(&compare::render(&rows))?;
             Ok(())
         }
         Command::Shipping(ShippingCommand::SuggestBoxes { count, padding_cm }) => {
@@ -169,20 +182,28 @@ async fn main() -> anyhow::Result<()> {
             let pool = ready_pool(&config).await?;
             let baskets = suggest::samples(&mut *pool.acquire().await?).await?;
             let found = tokio::task::spawn_blocking(move || suggest::suggest(&baskets, count, padding_cm * 10)).await?;
-            output(&suggest::render(&found));
+            output(&suggest::render(&found))?;
             Ok(())
         }
     }
 }
 
 /// Writes a command's answer for whoever ran it: a person, or a script
-/// reading stdout (e.g. capturing the setup token).
-#[expect(
-    clippy::print_stdout,
-    reason = "a CLI command's answer belongs on stdout; logs go through tracing"
-)]
-fn output(text: &str) {
-    print!("{text}");
+/// reading stdout (e.g. capturing the setup token). Logs go through
+/// `tracing` instead.
+fn output(text: &str) -> std::io::Result<()> {
+    // `print!` would panic when the reader goes away (`… | head`); a reader
+    // that has seen enough isn't an error, anything else is reported.
+    match std::io::stdout().lock().write_all(text.as_bytes()) {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        other => other,
+    }
+}
+
+/// Prints the OpenAPI document, as `/openapi.json` serves it.
+fn print_openapi() -> anyhow::Result<()> {
+    output(&format!("{}\n", serde_json::to_string_pretty(&http::openapi())?))?;
+    Ok(())
 }
 
 /// Connects and applies migrations, for CLI commands that need the schema.
@@ -223,7 +244,7 @@ async fn create_account(
     // Someone with server access has created an account, so web setup is no longer needed.
     setup::mark_complete(&mut tx).await?;
     tx.commit().await?;
-    output(&format!("created {role:?} account {} ({})\n", user.email, user.id));
+    output(&format!("created {role:?} account {} ({})\n", user.email, user.id))?;
     Ok(())
 }
 

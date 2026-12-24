@@ -3,10 +3,11 @@
 
 use std::path::PathBuf;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Where uploaded images are stored, picked with `adapter`. Not `Debug`: holds keys.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "adapter", rename_all = "snake_case")]
 pub enum StorageConfig {
     /// A directory on this server, served by the app at `/media`. Fine for one

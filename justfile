@@ -25,3 +25,15 @@ setup:
     git config core.hooksPath .githooks
     git config pull.ff only
     git config merge.ff only
+
+# The snapshots of the public surface (api/openapi.json, api/config.json)
+# that CI's api-compat job compares with the base branch. See AGENTS.md,
+# "The public surface and the semver gate". Offline: no database needed.
+#
+# Regenerate the API and config snapshots from the code
+api-update:
+    SQLX_OFFLINE=true UPDATE_API=1 cargo test --test api
+
+# Check the API and config snapshots match the code
+api-check:
+    SQLX_OFFLINE=true cargo test --test api

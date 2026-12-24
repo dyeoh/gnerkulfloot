@@ -56,7 +56,7 @@ pub enum MoneyError {
 }
 
 /// How to round when a calculation lands between two minor units.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Rounding {
     /// 0.5 rounds away from zero. What most people expect on a receipt.

@@ -1,10 +1,11 @@
 //! The `[database]` section: the Postgres connection. The only section with
 //! a required key (`url`).
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Postgres connection settings. Deliberately not `Debug`: the URL holds a password.
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, JsonSchema, Serialize)]
 pub struct DatabaseConfig {
     /// `postgres://user:password@host:5432/dbname`. Required; usually set
     /// as `GNK__DATABASE__URL` so the password stays out of the file.

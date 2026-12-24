@@ -1,9 +1,10 @@
 //! The `[tax]` section: the fallback rate when no tax rule matches.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Tax fallback when no tax rule matches the destination.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(default)]
 pub struct TaxConfig {
     /// True when shelf prices already include tax (common for consumer shops),

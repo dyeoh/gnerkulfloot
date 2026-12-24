@@ -29,6 +29,9 @@ minijinja = "3"
 object_store = { version = "0.14", features = ["aws"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "form", "rustls"] }
 rpassword = "7"
+# Describes the config as JSON Schema, for the api/config.json snapshot the
+# semver gate compares (AGENTS.md, "The public surface").
+schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -90,8 +93,8 @@ todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
 # Output goes through `tracing`, so it reaches the log shipper in the format
-# the deployment chose. A CLI command's answer is the exception, marked where
-# it's printed.
+# the deployment chose. A CLI command's answer goes to stdout through `output`
+# in main.rs, which handles a closed pipe instead of panicking like `print!`.
 print_stdout = "deny"
 print_stderr = "deny"
 # Every exception to a lint says why, and is an `expect` (which fails once
