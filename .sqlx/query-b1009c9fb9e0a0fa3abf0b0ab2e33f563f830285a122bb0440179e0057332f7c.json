@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE orders\n         SET review_reason = CASE WHEN review_reason IS NULL THEN $2 ELSE review_reason || '; ' || $2 END,\n             updated_at = now()\n         WHERE id = $1 AND strpos(coalesce(review_reason, ''), $2) = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b1009c9fb9e0a0fa3abf0b0ab2e33f563f830285a122bb0440179e0057332f7c"
+}

@@ -154,6 +154,17 @@ pub enum PayError {
     /// again; answered as checkout errors are.
     #[error(transparent)]
     Checkout(#[from] CheckoutError),
+    /// A stored payment's currency isn't one we know: corrupt data, or a
+    /// code the `iso_currency` crate has since dropped. Our bug, not the
+    /// shopper's, so it's a 500; the order is flagged for staff when this is
+    /// found.
+    #[error("payment {payment_id} is stored in an unknown currency {code:?}")]
+    UnknownCurrency {
+        /// The payment with the unreadable currency.
+        payment_id: Uuid,
+        /// The stored code, as it is in the database.
+        code: String,
+    },
     /// The database failed. 500.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
@@ -175,6 +186,7 @@ impl From<PayError> for AppError {
                 rejected(StatusCode::BAD_GATEWAY, "payment_provider_error", &err)
             }
             PayError::Checkout(e) => e.into(),
+            PayError::UnknownCurrency { .. } => AppError::Internal(anyhow::anyhow!(err.to_string())),
             PayError::Database(e) => e.into(),
         }
     }
@@ -322,7 +334,8 @@ async fn find(db: &PgPool, payment_id: Uuid) -> Result<PaymentView, PayError> {
 /// provider's API what actually happened and applies that.
 ///
 /// # Errors
-/// `InvalidSignature` (→ 401) for forged or corrupted webhooks.
+/// `InvalidSignature` (→ 401) for forged or corrupted webhooks, and whatever
+/// `refresh` returns for the payment it's about.
 pub async fn handle_webhook(
     db: &PgPool,
     adapter: Option<&dyn PaymentAdapter>,
@@ -365,11 +378,15 @@ pub async fn handle_webhook(
 /// for a payment made through an adapter that's no longer configured.
 ///
 /// # Errors
-/// `Provider` when the provider can't be asked, `NotPayable` for a payment in
-/// a currency we don't know, `Database` (including an unknown `payment_id`).
+/// `Provider` when the provider can't be asked, `Database` (including an
+/// unknown `payment_id`), and `UnknownCurrency` when the payment's stored
+/// currency can't be read. The provider isn't asked then, and the order is
+/// flagged for review the first time this is found, so callers that retry
+/// (`reconcile`, `check`, the provider re-sending its webhook) don't need to
+/// report it again.
 pub async fn refresh(db: &PgPool, adapter: &dyn PaymentAdapter, payment_id: Uuid) -> Result<(), PayError> {
     let p = sqlx::query!(
-        "SELECT adapter, provider_ref, currency FROM payments WHERE id = $1",
+        "SELECT order_id, adapter, provider_ref, currency FROM payments WHERE id = $1",
         payment_id
     )
     .fetch_one(db)
@@ -377,8 +394,25 @@ pub async fn refresh(db: &PgPool, adapter: &dyn PaymentAdapter, payment_id: Uuid
     if p.adapter != adapter.id() {
         return Ok(()); // taken by an adapter that's no longer configured
     }
-    let currency = Currency::from_code(p.currency.trim())
-        .ok_or_else(|| PayError::NotPayable(format!("unknown currency {}", p.currency)))?;
+    let Some(currency) = Currency::from_code(p.currency.trim()) else {
+        // The payment stays `pending`: we can't say it failed, since the
+        // money may well have arrived, and a new status would need a
+        // migration for a case that only bad data reaches. So it stays in
+        // reconciliation's queue (for its three days), and the flag is what
+        // gets it to a person. Flagging only once keeps the retries from
+        // rewriting the order or logging an error on every pass.
+        let reason = format!(
+            "payment {payment_id} is stored in an unknown currency {:?}: check it with the provider by hand",
+            p.currency
+        );
+        if flag_once(db, p.order_id, &reason).await? {
+            tracing::error!(%payment_id, order_id = %p.order_id, currency = %p.currency, "payment has an unknown currency; order flagged for review");
+        }
+        return Err(PayError::UnknownCurrency {
+            payment_id,
+            code: p.currency,
+        });
+    };
     let remote = adapter.fetch_status(&p.provider_ref, currency).await?;
     apply(db, payment_id, &remote).await
 }
@@ -442,6 +476,24 @@ async fn flag(conn: &mut PgConnection, order_id: Uuid, reason: &str) -> Result<(
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// Adds `reason` to an order's review reasons unless it's already there, and
+/// says whether it was added. Unlike `flag`, it keeps any reason already set,
+/// so a problem found on every retry is reported once without hiding an
+/// earlier, unrelated one.
+async fn flag_once(db: &PgPool, order_id: Uuid, reason: &str) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query!(
+        "UPDATE orders
+         SET review_reason = CASE WHEN review_reason IS NULL THEN $2 ELSE review_reason || '; ' || $2 END,
+             updated_at = now()
+         WHERE id = $1 AND strpos(coalesce(review_reason, ''), $2) = 0",
+        order_id,
+        reason
+    )
+    .execute(db)
+    .await?;
+    Ok(updated.rows_affected() == 1)
 }
 
 /// Marks an order paid now that its money has arrived.
@@ -577,8 +629,12 @@ pub async fn check(db: &PgPool, adapter: Option<&dyn PaymentAdapter>, order_id: 
     .fetch_all(db)
     .await?;
     for id in due {
-        if let Err(e) = refresh(db, adapter, id).await {
-            tracing::warn!(payment_id = %id, error = %e, "checking payment failed; reconciliation will retry");
+        match refresh(db, adapter, id).await {
+            // Reported once, when `refresh` flagged the order.
+            Ok(()) | Err(PayError::UnknownCurrency { .. }) => {}
+            Err(e) => {
+                tracing::warn!(payment_id = %id, error = %e, "checking payment failed; reconciliation will retry");
+            }
         }
     }
     Ok(())
@@ -589,7 +645,8 @@ pub async fn check(db: &PgPool, adapter: Option<&dyn PaymentAdapter>, order_id: 
 ///
 /// # Errors
 /// Only database errors; a provider failing on one payment is logged and
-/// retried on a later pass.
+/// retried on a later pass. A payment whose currency can't be read is
+/// flagged for review once (see `refresh`) and then skipped quietly.
 pub async fn reconcile(db: &PgPool, adapter: Option<&dyn PaymentAdapter>) -> Result<usize, sqlx::Error> {
     let Some(adapter) = adapter else {
         return Ok(0);
@@ -611,8 +668,10 @@ pub async fn reconcile(db: &PgPool, adapter: Option<&dyn PaymentAdapter>) -> Res
         sqlx::query!("UPDATE payments SET updated_at = now() WHERE id = $1", id)
             .execute(db)
             .await?;
-        if let Err(e) = refresh(db, adapter, *id).await {
-            tracing::warn!(payment_id = %id, error = %e, "reconciling payment failed; will retry");
+        match refresh(db, adapter, *id).await {
+            // Reported once, when `refresh` flagged the order.
+            Ok(()) | Err(PayError::UnknownCurrency { .. }) => {}
+            Err(e) => tracing::warn!(payment_id = %id, error = %e, "reconciling payment failed; will retry"),
         }
     }
     Ok(due.len())

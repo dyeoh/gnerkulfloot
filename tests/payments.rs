@@ -535,3 +535,69 @@ async fn two_people_marking_an_order_paid_at_once_pay_it_once(db: PgPool) {
     assert_eq!((status.as_str(), via.as_deref()), ("paid", Some("manual")));
     assert_eq!(review, None, "not flagged as paid twice");
 }
+
+#[sqlx::test]
+async fn a_payment_in_an_unknown_currency_is_flagged_once_not_retried_loudly(db: PgPool) {
+    let s = shop(db, 5).await;
+    let (id, token) = order(&s, 1).await;
+    pay(&s, &id, &token).await;
+    // CHAR(3) takes any three letters; QQQ isn't an ISO 4217 code.
+    let payment_id: uuid::Uuid = sqlx::query_scalar(
+        "UPDATE payments SET currency = 'QQQ', created_at = now() - interval '5 minutes' RETURNING id",
+    )
+    .fetch_one(&s.db)
+    .await
+    .unwrap();
+
+    let adapter = gnerkulfloot::payments::from_config(&s.config.payments)
+        .unwrap()
+        .unwrap();
+    let err = gnerkulfloot::payments::refresh(&s.db, adapter.as_ref(), payment_id)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, gnerkulfloot::payments::PayError::UnknownCurrency { payment_id: p, ref code } if p == payment_id && code == "QQQ"),
+        "{err:?}"
+    );
+    assert_eq!(
+        s.fake.lookup_count(),
+        0,
+        "no point asking HitPay in a currency we can't read"
+    );
+    let (status, _, review) = order_status(&s, &id).await;
+    assert_eq!(status, "pending_payment");
+    let review = review.unwrap();
+    assert!(
+        review.contains(&format!("payment {payment_id} is stored in an unknown currency")),
+        "{review}"
+    );
+
+    // Later reconciliation passes still see it pending, but leave the order alone.
+    let flagged_at: time::OffsetDateTime = sqlx::query_scalar("SELECT updated_at FROM orders WHERE id = $1::uuid")
+        .bind(&id)
+        .fetch_one(&s.db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE payments SET updated_at = now() - interval '1 minute'")
+        .execute(&s.db)
+        .await
+        .unwrap();
+    sweep(&s).await;
+    sweep(&s).await;
+    let (_, _, again) = order_status(&s, &id).await;
+    assert_eq!(again.as_deref(), Some(review.as_str()));
+    let updated_at: time::OffsetDateTime = sqlx::query_scalar("SELECT updated_at FROM orders WHERE id = $1::uuid")
+        .bind(&id)
+        .fetch_one(&s.db)
+        .await
+        .unwrap();
+    assert_eq!(updated_at, flagged_at, "a retry mustn't re-flag the order");
+    let pending: String = sqlx::query_scalar("SELECT status FROM payments")
+        .fetch_one(&s.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        pending, "pending",
+        "the money may have arrived, so it isn't marked failed"
+    );
+}
