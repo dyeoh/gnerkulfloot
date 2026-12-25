@@ -358,10 +358,7 @@ impl EasyParcel {
             return Err(BookingError::NotShippable);
         }
         if order.status != OrderStatus::Paid {
-            let status = serde_json::to_value(order.status)
-                .ok()
-                .and_then(|v| v.as_str().map(str::to_owned));
-            return Err(BookingError::NotPaid(status.unwrap_or_default()));
+            return Err(BookingError::NotPaid(order.status.as_str().to_owned()));
         }
         let settings = settings::load(&mut conn).await?;
         if !origin_complete(&settings.origin) {
