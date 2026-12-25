@@ -885,6 +885,9 @@ called. It needs the same access as viewing the order.
 Cash or a bank transfer? Staff mark the order paid:
 `POST /v1/admin/orders/{id}/mark-paid`. This works with or without HitPay set
 up. With `[payments] adapter = "none"`, it's the only way orders get paid.
+An expired or cancelled order takes its stock back the same way; if that stock
+has sold out, the request is refused with `409` and code `stock_sold_out`, and
+the order is left as it was (restock and try again, or cancel and refund).
 
 **Payment errors your storefront should handle:**
 

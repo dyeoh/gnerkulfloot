@@ -601,3 +601,76 @@ async fn a_payment_in_an_unknown_currency_is_flagged_once_not_retried_loudly(db:
         "the money may have arrived, so it isn't marked failed"
     );
 }
+
+#[sqlx::test]
+async fn staff_mark_a_lapsed_order_paid_while_its_stock_is_still_there(db: PgPool) {
+    let s = shop(db, 5).await;
+    let (id, _) = order(&s, 2).await;
+    lapse(&s, &id).await;
+    assert_eq!(stock(&s.db).await, 5);
+
+    let res = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/mark-paid"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.json);
+    assert_eq!(res.json["status"], "paid");
+    assert_eq!(res.json["review_reason"], Value::Null);
+    assert_eq!(
+        order_status(&s, &id).await,
+        ("paid".into(), Some("manual".into()), None)
+    );
+    assert_eq!(stock(&s.db).await, 3);
+}
+
+#[sqlx::test]
+async fn staff_cant_mark_a_lapsed_order_paid_once_its_stock_sold_out(db: PgPool) {
+    let s = shop(db, 2).await;
+    let (id, token) = order(&s, 2).await;
+    pay(&s, &id, &token).await;
+    lapse(&s, &id).await;
+    order(&s, 2).await; // someone else buys the released stock
+    assert_eq!(stock(&s.db).await, 0);
+
+    // Staff are told at once, and nothing changes: no status, no flag.
+    let res = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/orders/{id}/mark-paid"),
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(res.status, StatusCode::CONFLICT, "{:?}", res.json);
+    assert_eq!(res.json["code"], "stock_sold_out");
+    assert!(
+        res.json["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Restock the items, or cancel and refund")
+    );
+    assert_eq!(order_status(&s, &id).await, ("expired".into(), None, None));
+    assert_eq!(stock(&s.db).await, 0, "a partial re-hold must not leak");
+    let flagged = send(
+        &s.app,
+        "GET",
+        "/v1/admin/orders?needs_review=true",
+        Some(&s.admin),
+        None,
+    )
+    .await;
+    assert_eq!(flagged.json["items"].as_array().unwrap().len(), 0);
+
+    // Money arriving online for the same order can't be refused, so it's
+    // still accepted and flagged for a person.
+    s.fake.set("pr_1", "completed", json!("28.00"));
+    let body = r#"{"id":"pr_1"}"#;
+    assert_eq!(webhook(&s, body, &sign(body)).await, StatusCode::OK);
+    let (status, via, review) = order_status(&s, &id).await;
+    assert_eq!((status.as_str(), via), ("expired", None));
+    assert!(review.unwrap().contains("sold out"));
+}
