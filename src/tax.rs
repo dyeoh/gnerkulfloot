@@ -105,7 +105,9 @@ pub struct TaxRule {
     /// ISO 3166-1 alpha-2, e.g. `MY`.
     pub country: String,
     /// State or region, upper-cased, matched against the shipping address's
-    /// state; empty matches the whole country.
+    /// state in the same form; empty matches the whole country. For a
+    /// country listed by `GET /v1/regions` it's the state's name there,
+    /// uppercased (`PENANG`).
     pub state: String,
     /// Matches postcodes starting with this; empty matches all.
     pub postcode_prefix: String,
@@ -123,8 +125,10 @@ pub struct NewTaxRule {
     pub name: String,
     /// ISO 3166-1 alpha-2, e.g. `MY`.
     pub country: String,
-    /// State or region as shoppers enter it (case doesn't matter). Leave out
-    /// or empty for the whole country.
+    /// State or region, any case. For a country listed by `GET /v1/regions`
+    /// it must be one of its states, by name or a common alternative name
+    /// (`Pulau Pinang` is stored as `PENANG`). Leave out or empty for the
+    /// whole country.
     #[serde(default)]
     pub state: String,
     /// Matches postcodes starting with this; empty matches all.
@@ -179,16 +183,16 @@ pub async fn list_rules(db: &PgPool) -> Result<Vec<TaxRule>, sqlx::Error> {
 /// # Errors
 /// `DataError::InvalidInput` for a country that isn't a two-letter code, a postcode
 /// prefix with anything but letters and digits, a rate outside 0–10000 or an
-/// empty name; `DataError::Conflict` if a rule for that place already
-/// exists.
+/// empty name; `DataError::UnknownState` for a state its country doesn't
+/// have (so a typo can't leave a rule that never matches);
+/// `DataError::Conflict` if a rule for that place already exists.
 pub async fn create_rule(db: &PgPool, r: NewTaxRule) -> Result<TaxRule, DataError> {
     let dest = Destination {
         country: r.country,
         state: r.state,
         postcode: r.postcode_prefix,
     }
-    .normalized()
-    .map_err(DataError::InvalidInput)?;
+    .normalized()?;
     if !dest.postcode.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err(DataError::InvalidInput(
             "postcode_prefix may only contain letters and digits".into(),

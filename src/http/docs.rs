@@ -33,6 +33,7 @@ use crate::{error::Problem, money::Money};
         (name = "catalog", description = "Browsing products and categories"),
         (name = "checkout", description = "Quoting baskets and placing orders"),
         (name = "orders", description = "Viewing orders and paying for them"),
+        (name = "regions", description = "The states the shop knows for each country"),
         (name = "payments", description = "Payment provider callbacks"),
         (name = "auth", description = "Accounts and sessions"),
         (name = "setup", description = "First-time setup"),

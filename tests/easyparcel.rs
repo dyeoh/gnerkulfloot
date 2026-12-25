@@ -958,7 +958,19 @@ async fn no_easyparcel_options_when_it_cant_price(db: PgPool) {
     let s = shop(db.clone(), 5).await;
     let only_flat = |got: &[(String, i64)]| got.iter().all(|(id, _)| id.starts_with("flat_rate:")) && !got.is_empty();
 
-    assert!(only_flat(&options(&s, "Atlantis", "50450").await), "unknown state");
+    // A state EasyParcel has no code for never reaches it: checkout refuses it first.
+    let unknown = send(
+        &s.app,
+        "POST",
+        "/v1/checkout/quote",
+        None,
+        Some(json!({
+            "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+            "destination": {"country": "MY", "state": "Atlantis", "postcode": "50450"},
+        })),
+    )
+    .await;
+    assert_eq!(unknown.json["code"], "unknown_state", "{:?}", unknown.json);
     assert!(only_flat(&options(&s, "Kuala Lumpur", "5045").await), "bad postcode");
 
     sqlx::query!("UPDATE shipping_settings SET origin_postcode = ''")

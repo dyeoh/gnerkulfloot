@@ -590,3 +590,206 @@ async fn one_client_holds_only_a_few_unpaid_orders(db: PgPool) {
             .all(|h| h.len() == 32 && !h.windows(4).any(|w| w == [203, 0, 113, 7]))
     );
 }
+
+#[sqlx::test]
+async fn a_rule_saved_with_another_name_for_a_state_matches_checkout(db: PgPool) {
+    let s = shop(db, common::config(), 5).await;
+    let rule = send(
+        &s.app,
+        "POST",
+        "/v1/admin/tax-rules",
+        Some(&s.admin),
+        Some(json!({
+            "name": "Penang levy", "country": "MY", "state": " pulau  pinang ", "rate_bp": 1000
+        })),
+    )
+    .await;
+    assert_eq!(rule.status, StatusCode::CREATED, "{:?}", rule.json);
+    assert_eq!(rule.json["state"], "PENANG", "stored as the storefront's name");
+
+    // The storefront sends the display name.
+    let q = send(
+        &s.app,
+        "POST",
+        "/v1/checkout/quote",
+        None,
+        Some(json!({
+            "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+            "destination": {"country": "MY", "state": "Penang", "postcode": "10200"}
+        })),
+    )
+    .await;
+    assert_eq!(q.status, StatusCode::OK, "{:?}", q.json);
+    assert_eq!(q.json["tax"]["name"], "Penang levy");
+
+    let mut body = order(&s.sku, 1);
+    body["shipping_address"]["state"] = json!("Penang");
+    let placed = place(&s, body, None).await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{:?}", placed.json);
+    assert_eq!(placed.json["order"]["tax"]["name"], "Penang levy", "{:?}", placed.json);
+}
+
+#[sqlx::test]
+async fn rules_and_zones_naming_an_unknown_state_are_refused(db: PgPool) {
+    let s = shop(db, common::config(), 5).await;
+    let rule = send(
+        &s.app,
+        "POST",
+        "/v1/admin/tax-rules",
+        Some(&s.admin),
+        Some(json!({
+            "name": "Typo", "country": "MY", "state": "Selangr", "rate_bp": 800
+        })),
+    )
+    .await;
+    assert_eq!(rule.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", rule.json);
+    assert_eq!(rule.json["code"], "unknown_state");
+    assert_eq!(rule.json["country"], "MY");
+    assert_eq!(
+        rule.json["detail"],
+        "\"Selangr\" isn't a state in Malaysia. Choose one from the list."
+    );
+    let saved: i64 = sqlx::query_scalar("SELECT count(*) FROM tax_rules WHERE name = 'Typo'")
+        .fetch_one(&s.db)
+        .await
+        .unwrap();
+    assert_eq!(saved, 0);
+
+    let zone = send(
+        &s.app,
+        "POST",
+        "/v1/admin/shipping/zones",
+        Some(&s.admin),
+        Some(json!({
+            "name": "Borneo", "regions": [{"country": "MY", "state": "Sabahh"}]
+        })),
+    )
+    .await;
+    assert_eq!(zone.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", zone.json);
+    assert_eq!(
+        zone.json["detail"],
+        "\"Sabahh\" isn't a state in Malaysia. Choose one from the list."
+    );
+
+    // Aliases are stored in the one form, so they can't make a second region.
+    let zone = send(&s.app, "POST", "/v1/admin/shipping/zones", Some(&s.admin), Some(json!({
+        "name": "Capital", "regions": [{"country": "MY", "state": "W.P. Kuala Lumpur"}, {"country": "MY", "state": "kuala lumpur"}]
+    })))
+    .await;
+    assert_eq!(zone.status, StatusCode::CREATED, "{:?}", zone.json);
+    assert_eq!(
+        zone.json["regions"],
+        json!([{"country": "MY", "state": "KUALA LUMPUR"}])
+    );
+}
+
+#[sqlx::test]
+async fn checkout_refuses_a_state_malaysia_doesnt_have(db: PgPool) {
+    let s = shop(db, common::config(), 5).await;
+    let q = send(
+        &s.app,
+        "POST",
+        "/v1/checkout/quote",
+        None,
+        Some(json!({
+            "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+            "destination": {"country": "MY", "state": "Sabahh"}
+        })),
+    )
+    .await;
+    assert_eq!(q.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", q.json);
+    assert_eq!(q.json["code"], "unknown_state");
+    assert_eq!(
+        q.json["detail"],
+        "\"Sabahh\" isn't a state in Malaysia. Choose one from the list."
+    );
+
+    let mut body = order(&s.sku, 1);
+    body["shipping_address"]["state"] = json!("Sabahh");
+    let res = place(&s, body, None).await;
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", res.json);
+    assert_eq!(res.json["code"], "unknown_state");
+    assert_eq!(stock(&s.db).await, 5, "nothing held");
+
+    // No state at all still means the whole country.
+    let mut body = order(&s.sku, 1);
+    body["shipping_address"]["state"] = json!("");
+    assert_eq!(place(&s, body, None).await.status, StatusCode::CREATED);
+}
+
+#[sqlx::test]
+async fn countries_without_a_state_list_take_any_state(db: PgPool) {
+    let s = shop(db, common::config(), 5).await;
+    let a = Some(s.admin.as_str());
+    let zone = send(
+        &s.app,
+        "POST",
+        "/v1/admin/shipping/zones",
+        a,
+        Some(json!({
+            "name": "Singapore", "regions": [{"country": "SG", "state": "Central Region"}]
+        })),
+    )
+    .await;
+    assert_eq!(zone.status, StatusCode::CREATED, "{:?}", zone.json);
+    let zone = zone.json["id"].as_str().unwrap();
+    let rate = send(
+        &s.app,
+        "POST",
+        &format!("/v1/admin/shipping/zones/{zone}/rates"),
+        a,
+        Some(json!({
+            "name": "SG Standard", "currency": "MYR", "amount": 2500
+        })),
+    )
+    .await;
+    assert_eq!(rate.status, StatusCode::CREATED, "{:?}", rate.json);
+    let rule = send(
+        &s.app,
+        "POST",
+        "/v1/admin/tax-rules",
+        a,
+        Some(json!({
+            "name": "GST", "country": "SG", "state": "central region", "rate_bp": 900
+        })),
+    )
+    .await;
+    assert_eq!(rule.status, StatusCode::CREATED, "{:?}", rule.json);
+
+    let q = send(
+        &s.app,
+        "POST",
+        "/v1/checkout/quote",
+        None,
+        Some(json!({
+            "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+            "destination": {"country": "SG", "state": "Central Region", "postcode": "018956"}
+        })),
+    )
+    .await;
+    assert_eq!(q.status, StatusCode::OK, "{:?}", q.json);
+    assert_eq!(q.json["shipping"]["name"], "SG Standard");
+    assert_eq!(q.json["tax"]["name"], "GST");
+
+    let mut body = order(&s.sku, 1);
+    body["shipping_address"]["country"] = json!("SG");
+    body["shipping_address"]["state"] = json!("central region");
+    let placed = place(&s, body, None).await;
+    assert_eq!(placed.status, StatusCode::CREATED, "{:?}", placed.json);
+    assert_eq!(placed.json["order"]["tax"]["name"], "GST", "{:?}", placed.json);
+
+    // Any other state is taken too: it's priced, just not by that rule.
+    let q = send(
+        &s.app,
+        "POST",
+        "/v1/checkout/quote",
+        None,
+        Some(json!({
+            "currency": "MYR", "lines": [{"sku_id": s.sku, "quantity": 1}],
+            "destination": {"country": "SG", "state": "Anything at all"}
+        })),
+    )
+    .await;
+    assert_eq!(q.status, StatusCode::OK, "{:?}", q.json);
+    assert_eq!(q.json["tax"]["rate_bp"], 0, "the default rate");
+}

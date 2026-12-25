@@ -15,7 +15,6 @@ pub mod parcels;
 pub mod pickup;
 pub mod settings;
 pub mod shipments;
-pub mod subdivisions;
 pub mod suggest;
 pub mod zones;
 
@@ -31,15 +30,22 @@ pub use flat_rate::FlatRate;
 pub use pickup::Pickup;
 pub use settings::ShippingMethod;
 
-use crate::{config::ShippingConfig, money::Money};
+use crate::{
+    config::ShippingConfig,
+    error::DataError,
+    money::Money,
+    regions::{self, UnknownState},
+};
 
 /// Where a parcel is going, as much as rate lookup needs.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, utoipa::ToSchema)]
 pub struct Destination {
     /// ISO 3166-1 alpha-2, e.g. `MY`.
     pub country: String,
-    /// State or province as the shopper gives it, e.g. `Sabah`. Matched
-    /// ignoring case.
+    /// State or province, e.g. `Sabah`. For a country listed by
+    /// `GET /v1/regions` it must be one of its states (by name, any case, or
+    /// a common alternative name such as `Pulau Pinang`); empty means the
+    /// whole country.
     #[serde(default)]
     pub state: String,
     /// Postal code; some carriers price by it.
@@ -47,20 +53,51 @@ pub struct Destination {
     pub postcode: String,
 }
 
+/// Why a [`Destination`] can't be used. Both messages are fit to show the
+/// person who typed it.
+#[derive(Debug, thiserror::Error)]
+pub enum DestinationError {
+    /// The country isn't two ASCII letters.
+    #[error("country must be a two-letter ISO code, e.g. MY")]
+    Country,
+    /// The state isn't one of its country's.
+    #[error(transparent)]
+    State(#[from] UnknownState),
+}
+
+impl From<DestinationError> for DataError {
+    fn from(err: DestinationError) -> Self {
+        match err {
+            DestinationError::Country => DataError::InvalidInput(err.to_string()),
+            DestinationError::State(e) => DataError::UnknownState(e),
+        }
+    }
+}
+
 impl Destination {
-    /// Uppercases and trims, and checks the country code looks right.
+    /// Trims and uppercases, checks the country code looks right, and puts a
+    /// known state in its one stored form (see [`regions::canonical_state`]).
     /// Compare destinations only in this form.
     ///
+    /// ```
+    /// use gnerkulfloot::shipping::Destination;
+    ///
+    /// let d = Destination { country: "my".into(), state: "Pulau Pinang".into(), postcode: "10200".into() };
+    /// assert_eq!(d.normalized().unwrap().state, "PENANG");
+    /// ```
+    ///
     /// # Errors
-    /// A message for the client when `country` isn't two ASCII letters.
-    pub fn normalized(&self) -> Result<Destination, String> {
+    /// [`DestinationError::Country`] when `country` isn't two ASCII letters,
+    /// [`DestinationError::State`] when the country has a state list and
+    /// `state` isn't on it.
+    pub fn normalized(&self) -> Result<Destination, DestinationError> {
         let country = self.country.trim().to_ascii_uppercase();
         if country.len() != 2 || !country.chars().all(|c| c.is_ascii_alphabetic()) {
-            return Err("country must be a two-letter ISO code, e.g. MY".into());
+            return Err(DestinationError::Country);
         }
         Ok(Destination {
+            state: regions::canonical_state(&country, &self.state)?,
             country,
-            state: self.state.trim().to_uppercase(),
             postcode: self.postcode.trim().to_uppercase(),
         })
     }
@@ -294,6 +331,18 @@ mod tests {
             state: String::new(),
             postcode: String::new(),
         };
-        assert!(bad.normalized().is_err());
+        assert!(matches!(bad.normalized(), Err(DestinationError::Country)));
+        let typo = Destination {
+            country: "MY".into(),
+            state: "Selangr".into(),
+            postcode: String::new(),
+        };
+        assert!(matches!(typo.normalized(), Err(DestinationError::State(_))));
+        let elsewhere = Destination {
+            country: "sg".into(),
+            state: " anywhere ".into(),
+            postcode: String::new(),
+        };
+        assert_eq!(elsewhere.normalized().unwrap().state, "ANYWHERE");
     }
 }

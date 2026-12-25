@@ -35,6 +35,7 @@ pub mod docs;
 mod easyparcel;
 mod health;
 mod payments;
+mod regions;
 mod setup;
 mod sign_in;
 
@@ -97,6 +98,7 @@ fn api_routes(state: Option<&AppState>) -> OpenApiRouter<AppState> {
         .merge(checkout::routes())
         .merge(ordering)
         .merge(quoting)
+        .merge(regions::routes())
         .merge(setup::routes())
         .merge(sign_in::routes())
         .merge(easyparcel::routes())

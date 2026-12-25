@@ -75,6 +75,10 @@ pub enum DataError {
     /// The request failed validation; the message says why. 400.
     #[error("{0}")]
     InvalidInput(String),
+    /// A state that isn't one of its country's. 422 with code
+    /// `unknown_state`.
+    #[error(transparent)]
+    UnknownState(#[from] crate::regions::UnknownState),
     /// It would clash with existing data (a duplicate, or something still
     /// in use); the message says what. 409.
     #[error("{0}")]
@@ -89,6 +93,7 @@ impl From<DataError> for AppError {
         match err {
             DataError::NotFound => AppError::NotFound,
             DataError::InvalidInput(msg) => AppError::BadRequest(msg),
+            DataError::UnknownState(e) => e.into(),
             DataError::Conflict(msg) => AppError::Conflict(msg),
             DataError::Database(e) => e.into(),
         }

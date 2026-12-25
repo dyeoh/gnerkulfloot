@@ -17,8 +17,10 @@ use crate::{
 pub struct Region {
     /// ISO 3166-1 alpha-2, e.g. `MY`.
     pub country: String,
-    /// Empty for the whole country. Matched against the shopper's state as
-    /// they typed it, ignoring case, e.g. `Sabah`.
+    /// Empty for the whole country. Matched against the shopper's state,
+    /// ignoring case, e.g. `Sabah`. For a country listed by
+    /// `GET /v1/regions` it must be one of its states, and is stored as its
+    /// name there, uppercased.
     #[serde(default)]
     pub state: String,
 }
@@ -151,9 +153,11 @@ fn normalize_regions(regions: &[Region]) -> Result<Vec<Region>, DataError> {
             if country.len() != 2 || !country.chars().all(|c| c.is_ascii_alphabetic()) {
                 return Err(invalid("region country must be a two-letter ISO code, e.g. MY"));
             }
+            // The same form checkout compares in, so a typo is refused here
+            // instead of leaving a zone no address ever matches.
             Ok(Region {
+                state: crate::regions::canonical_state(&country, &r.state)?,
                 country,
-                state: r.state.trim().to_uppercase(),
             })
         })
         .collect()
@@ -218,7 +222,7 @@ pub async fn get(db: &PgPool, id: Uuid) -> Result<Zone, DataError> {
 ///
 /// # Errors
 /// `InvalidInput` for a blank name, no regions, or a country that isn't a
-/// two-letter code.
+/// two-letter code; `UnknownState` for a state its country doesn't have.
 pub async fn create(db: &PgPool, input: ZoneInput) -> Result<Zone, DataError> {
     let name = require_name_data(&input.name)?;
     let regions = normalize_regions(&input.regions)?;

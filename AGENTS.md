@@ -31,7 +31,7 @@ One crate, laid out by domain. `tests/structure.rs` checks the rules marked
   never `.route(` ✓.
 - **Top-level files** are either plumbing every domain shares (`app`,
   `config`, `db`, `error`, `state`, `worker`) or a domain small enough to be
-  one file with no vendor adapters (`money`, `tax`, `jobs`, and `storage`,
+  one file with no vendor adapters (`money`, `regions`, `tax`, `jobs`, and `storage`,
   which uses `object_store` directly; see "Adapters behind traits"). A
   domain that grows a second file or an adapter becomes a directory,
   `src/<domain>/mod.rs`; a file that holds several unrelated parts splits
@@ -59,6 +59,7 @@ src/
 ├── lib.rs                 # gnerkulfloot: a headless shop backend
 ├── main.rs                # The gnerkulfloot binary: API server, migration runner and…
 ├── money.rs               # Currency-agnostic money
+├── regions.rs             # The states the shop knows for each country, with their ISO…
 ├── state.rs               # The handles the HTTP layer and the background worker share…
 ├── storage.rs             # Image and file storage
 ├── tax.rs                 # Tax: which rate applies to a destination, and how much tax…
@@ -109,6 +110,7 @@ src/
 │   ├── easyparcel.rs      # Connecting the shop's EasyParcel account
 │   ├── health.rs          # Health probes for load balancers and orchestrators
 │   ├── payments.rs        # Webhooks from payment providers
+│   ├── regions.rs         # The states the shop knows for each country, for address…
 │   ├── setup.rs           # First-time setup endpoints
 │   └── sign_in.rs         # "Sign in with Google / Apple / GitHub", plus the options a…
 ├── mail/                  # Outgoing email: the `MailAdapter` trait and the emails the…
@@ -128,7 +130,6 @@ src/
     ├── pickup.rs          # The `pickup` adapter: shoppers collect their order from the…
     ├── settings.rs        # The shop's shipping settings: which methods checkout…
     ├── shipments.rs       # An order's parcels as booked with a carrier: the record of…
-    ├── subdivisions.rs    # Malaysian states as ISO 3166-2 codes (`MY-13` is Sarawak)…
     ├── suggest.rs         # `gnerkulfloot shipping suggest-boxes`: which box sizes to…
     ├── zones.rs           # Admin management of the flat-rate adapter's zones and rates
     ├── easyparcel/        # The `easyparcel` adapter: live courier prices, booking and…
@@ -351,6 +352,18 @@ Tax is resolved in order:
 
 Tax is calculated per line in minor units and snapshotted onto the order, so
 editing a rule later never changes past orders.
+
+### States are compared in one form
+Tax rules, zone regions and checkout addresses match on `state` as text, so
+they only agree if they spell it the same way. `regions` holds a table per
+country (ISO 3166-2 code, the storefront's display name, other names), and
+`Destination::normalized` turns any of those names into the display name
+uppercased (`PENANG`), the form every row stores. A state that isn't in its
+country's table is refused when written and at checkout (`unknown_state`,
+422), never stored: a rule that silently never matches charges the default
+rate without anyone noticing. A country with no table takes any state as
+typed. To add a country, add its table to `regions::COUNTRIES`;
+`GET /v1/regions` lists it from there.
 
 ### Security posture
 - Passwords are hashed with **argon2id**.

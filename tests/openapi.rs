@@ -128,6 +128,7 @@ const OPERATIONS: &[&str] = &[
     "POST /v1/payments/{adapter}/webhook",
     "GET /v1/products",
     "GET /v1/products/{slug}",
+    "GET /v1/regions",
     "GET /v1/shipping/easyparcel/callback",
     "POST /v1/shipping/easyparcel/webhook",
     "GET /v1/setup",

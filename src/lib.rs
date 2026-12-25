@@ -15,6 +15,7 @@ pub mod mail;
 pub mod money;
 pub mod payments;
 pub mod ratelimit;
+pub mod regions;
 pub mod shipping;
 pub mod state;
 pub mod storage;
