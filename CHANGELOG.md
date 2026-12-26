@@ -9,6 +9,12 @@ Entries are generated from commit messages by release-plz; see AGENTS.md
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/dyeoh/gnerkulfloot/compare/v0.2.0...v0.3.0) - 2026-12-26
+
+### Added
+
+- *(tax)* [**breaking**] accept only known states in tax rules, zones and checkout ([#22](https://github.com/dyeoh/gnerkulfloot/pull/22))
+
 ## [0.2.0](https://github.com/dyeoh/gnerkulfloot/compare/v0.1.2...v0.2.0) - 2026-12-25
 
 ### Added
