@@ -220,6 +220,8 @@ async fn list_zones(State(state): State<AppState>, _: StaffUser) -> Result<Json<
         (status = 400, response = BadRequest),
         (status = 401, response = Unauthorized),
         (status = 403, response = Forbidden),
+        (status = 422, description = "`unknown_state` (with `country`): a state that country doesn't have; \
+            `GET /v1/regions` lists them", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn create_zone(
@@ -246,6 +248,8 @@ async fn create_zone(
         (status = 401, response = Unauthorized),
         (status = 403, response = Forbidden),
         (status = 404, response = NotFound),
+        (status = 422, description = "`unknown_state` (with `country`): a state that country doesn't have; \
+            `GET /v1/regions` lists them", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn update_zone(
@@ -398,6 +402,8 @@ async fn list_tax_rules(State(state): State<AppState>, _: StaffUser) -> Result<J
         (status = 403, response = Forbidden),
         (status = 409, description = "A rule for that country, state and postcode prefix already exists",
             body = Problem, content_type = "application/problem+json"),
+        (status = 422, description = "`unknown_state` (with `country`): a state that country doesn't have; \
+            `GET /v1/regions` lists them", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 async fn create_tax_rule(

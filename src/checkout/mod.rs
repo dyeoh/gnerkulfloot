@@ -21,7 +21,8 @@ use crate::{
     config::{CheckoutConfig, ShopConfig, TaxConfig},
     error::AppError,
     money::MoneyError,
-    shipping::{ShippingAdapter, ShippingError},
+    regions::UnknownState,
+    shipping::{DestinationError, ShippingAdapter, ShippingError},
 };
 
 /// What pricing a basket depends on besides the database: the config sections
@@ -47,6 +48,10 @@ pub enum CheckoutError {
     /// The request is malformed; the message says which field and why (400).
     #[error("{0}")]
     InvalidInput(String),
+    /// The address's state isn't one of its country's (`GET /v1/regions`
+    /// lists them). Code `unknown_state` (422).
+    #[error(transparent)]
+    UnknownState(#[from] UnknownState),
     /// The SKU doesn't exist, isn't for sale, or has no price in the order currency.
     /// Code `unavailable` (409).
     #[error("item {sku_id} isn't available in this currency")]
@@ -152,11 +157,21 @@ impl From<CheckoutError> for AppError {
                 &err,
             ),
             CheckoutError::InvalidInput(msg) => AppError::BadRequest(msg),
+            CheckoutError::UnknownState(e) => e.into(),
             CheckoutError::InvalidState(msg) => AppError::Conflict(msg),
             CheckoutError::NotFound => AppError::NotFound,
             CheckoutError::Money(_) => AppError::BadRequest(err.to_string()),
             CheckoutError::Shipping(e) => AppError::Internal(e.into()),
             CheckoutError::Database(e) => e.into(),
+        }
+    }
+}
+
+impl From<DestinationError> for CheckoutError {
+    fn from(err: DestinationError) -> Self {
+        match err {
+            DestinationError::Country => CheckoutError::InvalidInput(err.to_string()),
+            DestinationError::State(e) => CheckoutError::UnknownState(e),
         }
     }
 }
@@ -176,7 +191,8 @@ pub struct Address {
     #[serde(default)]
     pub city: String,
     /// State or region, by name (e.g. `Selangor`). Shipping rates and tax
-    /// rules can depend on it.
+    /// rules can depend on it. For a country listed by `GET /v1/regions` it
+    /// must be one of its states; elsewhere anything goes.
     #[serde(default)]
     pub state: String,
     /// Required for delivery. Shipping rates and tax rules can match on its
@@ -199,7 +215,8 @@ impl Address {
     /// # Errors
     /// `InvalidInput` naming the field when `name`, `line1`, `city` or
     /// `postcode` is empty, a field is over 200 characters, or the country
-    /// isn't a two-letter code.
+    /// isn't a two-letter code; `UnknownState` when the country has a state
+    /// list and `state` isn't on it.
     pub fn normalized(&self) -> Result<Address, CheckoutError> {
         let t = |s: &str| s.trim().to_owned();
         let a = Address {
@@ -230,7 +247,7 @@ impl Address {
                 "address fields are limited to 200 characters".into(),
             ));
         }
-        a.destination().normalized().map_err(CheckoutError::InvalidInput)?;
+        a.destination().normalized()?;
         Ok(a)
     }
 

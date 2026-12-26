@@ -102,7 +102,7 @@
             "type": "string"
           },
           "state": {
-            "description": "State or region, by name (e.g. `Selangor`). Shipping rates and tax\nrules can depend on it.",
+            "description": "State or region, by name (e.g. `Selangor`). Shipping rates and tax\nrules can depend on it. For a country listed by `GET /v1/regions` it\nmust be one of its states; elsewhere anything goes.",
             "type": "string"
           }
         },
@@ -640,7 +640,7 @@
             "type": "string"
           },
           "state": {
-            "description": "State or province as the shopper gives it, e.g. `Sabah`. Matched\nignoring case.",
+            "description": "State or province, e.g. `Sabah`. For a country listed by\n`GET /v1/regions` it must be one of its states (by name, any case, or\na common alternative name such as `Pulau Pinang`); empty means the\nwhole country.",
             "type": "string"
           }
         },
@@ -772,6 +772,54 @@
           "height",
           "position",
           "urls"
+        ],
+        "type": "object"
+      },
+      "KnownCountry": {
+        "description": "A country and the states an address in it may name.",
+        "example": {
+          "country": "MY",
+          "states": [
+            {
+              "code": "MY-01",
+              "name": "Johor"
+            }
+          ]
+        },
+        "properties": {
+          "country": {
+            "description": "ISO 3166-1 alpha-2, e.g. `MY`.",
+            "type": "string"
+          },
+          "states": {
+            "description": "Every state, by ISO 3166-2 code.",
+            "items": {
+              "$ref": "#/components/schemas/KnownState"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "country",
+          "states"
+        ],
+        "type": "object"
+      },
+      "KnownState": {
+        "description": "One state of a `KnownCountry`.",
+        "properties": {
+          "code": {
+            "description": "ISO 3166-2, e.g. `MY-07`.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name to show and send, e.g. `Penang`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name"
         ],
         "type": "object"
       },
@@ -1341,7 +1389,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "State or region as shoppers enter it (case doesn't matter). Leave out\nor empty for the whole country.",
+            "description": "State or region, any case. For a country listed by `GET /v1/regions`\nit must be one of its states, by name or a common alternative name\n(`Pulau Pinang` is stored as `PENANG`). Leave out or empty for the\nwhole country.",
             "type": "string"
           }
         },
@@ -2870,7 +2918,7 @@
             "type": "string"
           },
           "state": {
-            "description": "Empty for the whole country. Matched against the shopper's state as\nthey typed it, ignoring case, e.g. `Sabah`.",
+            "description": "Empty for the whole country. Matched against the shopper's state,\nignoring case, e.g. `Sabah`. For a country listed by\n`GET /v1/regions` it must be one of its states, and is stored as its\nname there, uppercased.",
             "type": "string"
           }
         },
@@ -3597,7 +3645,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "State or region, upper-cased, matched against the shipping address's\nstate; empty matches the whole country.",
+            "description": "State or region, upper-cased, matched against the shipping address's\nstate in the same form; empty matches the whole country. For a\ncountry listed by `GET /v1/regions` it's the state's name there,\nuppercased (`PENANG`).",
             "type": "string"
           }
         },
@@ -6038,6 +6086,16 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`unknown_state` (with `country`): a state that country doesn't have; `GET /v1/regions` lists them"
           }
         },
         "security": [
@@ -6138,6 +6196,16 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`unknown_state` (with `country`): a state that country doesn't have; `GET /v1/regions` lists them"
           }
         },
         "security": [
@@ -6473,6 +6541,16 @@
               }
             },
             "description": "A rule for that country, state and postcode prefix already exists"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`unknown_state` (with `country`): a state that country doesn't have; `GET /v1/regions` lists them"
           }
         },
         "security": [
@@ -7170,7 +7248,7 @@
                 }
               }
             },
-            "description": "`unknown_shipping_option`: the chosen option doesn't ship there"
+            "description": "`unknown_shipping_option`: the chosen option doesn't ship there; or `unknown_state` (with `country`): the destination's state isn't one of its country's (`GET /v1/regions`)"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -7359,7 +7437,7 @@
                 }
               }
             },
-            "description": "`shipping_unavailable`, `unknown_shipping_option`, `over_order_limit` (with `sku_id` and `max`: more than one order may take), or `idempotency_key_reused` (the key was used for a different order)"
+            "description": "`shipping_unavailable`, `unknown_shipping_option`, `over_order_limit` (with `sku_id` and `max`: more than one order may take), `unknown_state` (with `country`: the address's state isn't one of its country's), or `idempotency_key_reused` (the key was used for a different order)"
           },
           "429": {
             "content": {
@@ -7786,6 +7864,39 @@
         ]
       }
     },
+    "/v1/regions": {
+      "get": {
+        "description": "The countries whose states the shop checks, each with every state an\naddress, tax rule or delivery zone in it may name. Offer these in a\npicker and send `name` as the state. Countries not listed take any state.\nThe list changes only between releases, so it may be cached.",
+        "operationId": "list_regions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KnownCountry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Every country with a state list, by country code",
+            "headers": {
+              "Cache-Control": {
+                "description": "`public, max-age=86400`",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "summary": "List known states",
+        "tags": [
+          "regions"
+        ]
+      }
+    },
     "/v1/setup": {
       "get": {
         "operationId": "status",
@@ -7945,6 +8056,10 @@
     {
       "description": "Viewing orders and paying for them",
       "name": "orders"
+    },
+    {
+      "description": "The states the shop knows for each country",
+      "name": "regions"
     },
     {
       "description": "Payment provider callbacks",

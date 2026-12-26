@@ -5,8 +5,7 @@ use iso_currency::Currency;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 
-use super::subdivisions;
-use crate::{error::DataError, money::Money};
+use crate::{error::DataError, money::Money, regions};
 
 /// Where parcels leave from. Couriers price from the postcode and subdivision;
 /// the rest goes on the label.
@@ -86,9 +85,13 @@ impl PickupPoint {
     /// Its address as a destination, for tax on pickup orders.
     #[must_use]
     pub fn destination(&self) -> crate::shipping::Destination {
+        // In the form tax rules are stored in, so "Pulau Pinang" finds the
+        // PENANG rule. Settings saved before states were checked may hold a
+        // name the table doesn't know; that keeps matching as it always did.
+        let state = regions::canonical_state(&self.country, &self.state).unwrap_or_else(|_| self.state.to_uppercase());
         crate::shipping::Destination {
             country: self.country.clone(),
-            state: self.state.to_uppercase(),
+            state,
             postcode: self.postcode.clone(),
         }
     }
@@ -265,7 +268,7 @@ impl ShippingSettings {
         if !o.postcode.is_empty() && (o.postcode.len() != 5 || !o.postcode.chars().all(|c| c.is_ascii_digit())) {
             return bad("origin.postcode must be 5 digits");
         }
-        if !o.subdivision.is_empty() && !subdivisions::is_malaysian(&o.subdivision) {
+        if !o.subdivision.is_empty() && !regions::is_malaysian(&o.subdivision) {
             return bad("origin.subdivision must be a Malaysian state code, MY-01 to MY-16");
         }
         if !(1..=20).contains(&self.max_options) {

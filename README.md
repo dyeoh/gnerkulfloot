@@ -537,6 +537,17 @@ curl -X POST localhost:8080/v1/admin/tax-rules -H "authorization: Bearer $TOKEN"
 The most specific tax rule for the address wins (postcode prefix, then state,
 then country). If none matches, `tax.default_rate_bp` applies.
 
+**States are checked.** For a country the shop has a state list for (today
+Malaysia, listed by `GET /v1/regions`), a tax rule, a zone region and a
+checkout address must name one of its states. Common other names are
+accepted and stored as the storefront's name: `Pulau Pinang` is saved as
+`PENANG`, `W.P. Kuala Lumpur` as `KUALA LUMPUR`. A name that isn't on the
+list, such as a typo, is refused with `422` and code `unknown_state`
+(`"Selangr" isn't a state in Malaysia. Choose one from the list.`), instead
+of being saved as a rule no address ever matches. Leaving `state` out or
+empty still means the whole country, and countries without a list (such as
+`SG`) take any state as typed.
+
 ### Flyers and boxes
 
 Couriers charge each parcel by whichever is more: what it weighs, or its
@@ -741,8 +752,10 @@ statuses don't move on their own.
    }'
    ```
 
-   The quote has the line prices, `shipping_options` (cheapest first), the
-   chosen `shipping`, `tax` and `total`. To pick another shipping option, send
+   For Malaysia, `state` is one of the names `GET /v1/regions` lists (no
+   login needed; cache it for a day); any other gets `422` with code
+   `unknown_state`. The quote has the line prices, `shipping_options`
+   (cheapest first), the chosen `shipping`, `tax` and `total`. To pick another shipping option, send
    its `id` back as `shipping_option_id`.
 
 2. **Place the order.** Send an `Idempotency-Key` header: any unique string

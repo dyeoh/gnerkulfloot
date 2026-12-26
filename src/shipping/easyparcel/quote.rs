@@ -23,11 +23,11 @@ use serde_json::{Value, json};
 use super::{EasyParcel, EasyParcelError};
 use crate::{
     money::Money,
+    regions,
     shipping::{
         ShipmentRequest, ShippingAdapter, ShippingError, ShippingOption,
         packing::{Parcel, Plan},
         settings::{self, ServiceMethod, ShippingSettings},
-        subdivisions,
     },
 };
 
@@ -448,7 +448,7 @@ impl EasyParcel {
         if req.currency != Currency::MYR || req.destination.country != "MY" || !settings.has_origin() {
             return None;
         }
-        let subdivision = subdivisions::malaysia(&req.destination.state)?;
+        let subdivision = regions::malaysia(&req.destination.state)?;
         let postcode = req.destination.postcode.trim();
         if postcode.len() != 5 || !postcode.chars().all(|c| c.is_ascii_digit()) {
             return None;

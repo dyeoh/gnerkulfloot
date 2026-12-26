@@ -71,7 +71,8 @@ pub fn order_routes() -> OpenApiRouter<AppState> {
         (status = 400, response = BadRequest),
         (status = 409, description = "`unavailable`: a SKU isn't for sale (`sku_id` says which)",
             body = Problem, content_type = "application/problem+json"),
-        (status = 422, description = "`unknown_shipping_option`: the chosen option doesn't ship there",
+        (status = 422, description = "`unknown_shipping_option`: the chosen option doesn't ship there; or \
+            `unknown_state` (with `country`): the destination's state isn't one of its country's (`GET /v1/regions`)",
             body = Problem, content_type = "application/problem+json"),
         (status = 429, response = RateLimited),
     ),
@@ -105,7 +106,8 @@ async fn quote_basket(State(state): State<AppState>, Json(body): Json<QuoteReque
         (status = 409, description = "`out_of_stock` (with `sku_id` and `available`) or `unavailable` (with `sku_id`)",
             body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "`shipping_unavailable`, `unknown_shipping_option`, \
-            `over_order_limit` (with `sku_id` and `max`: more than one order may take), or \
+            `over_order_limit` (with `sku_id` and `max`: more than one order may take), \
+            `unknown_state` (with `country`: the address's state isn't one of its country's), or \
             `idempotency_key_reused` (the key was used for a different order)",
             body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Rate limited, or `too_many_unpaid` (with `max`): this client already has \
